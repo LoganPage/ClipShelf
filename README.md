@@ -165,7 +165,7 @@ DOCX 首版支持段落、标题和样式继承、基本字体属性、段落对
 - ClipShelf 只将记录复制到系统剪贴板；是否能粘贴取决于目标应用支持的格式。
 - 多条图片可作为文件一起复制；混合文字/图片/文件时使用可读文本路径组合，接收应用能否识别由其支持的剪贴板格式决定。
 - 快速预览支持文字记录、常见图片、PDF、DOC/DOCX、PPT/PPTX 及 XLSX/XLSM 表格；无需安装 Office。旧版 XLS 不进入快速预览。Office 文档和表格均为近似预览，未移植 macOS 第三方预览器。
-- 原仓库 Releases 是 Mac 安装包，目前没有 Windows 在线自动更新源，因此不会把 Mac 下载包显示为 Windows 更新。
+- Windows 版可在设置中点击「检查更新」。更新器从 GitHub Releases 获取 `windows-v` 版本，校验 Windows x64 更新包的 SHA-256 后再安装。
 
 ## 构建与验证
 
