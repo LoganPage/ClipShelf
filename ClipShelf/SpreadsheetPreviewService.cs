@@ -92,7 +92,13 @@ internal sealed class SpreadsheetPreviewService
 
     private static int Column(string address)
     {
-        int col = 0, i = 0; while (i < address.Length && char.IsLetter(address[i])) { col = checked(col * 26 + char.ToUpperInvariant(address[i]) - 'A' + 1); i++; }
+        int col = 0, i = 0;
+        while (i < address.Length && char.IsAsciiLetter(address[i]))
+        {
+            col = col * 26 + char.ToUpperInvariant(address[i]) - 'A' + 1;
+            i++;
+            if (col > MaxColumns) return MaxColumns;
+        }
         return i == 0 ? -1 : col - 1;
     }
     private static string[] ReadSharedStrings(SafeOoxmlPackage package, CancellationToken token)
@@ -119,9 +125,14 @@ internal sealed class SpreadsheetPreviewService
     {
         if (!package.Has("xl/styles.xml")) return Array.Empty<(int, string)>();
         var xml = package.Xml("xl/styles.xml", token);
-        var custom = xml.Descendants().Where(x => x.Name.LocalName == "numFmt").ToDictionary(x => (int?)x.Attribute("numFmtId") ?? 0, x => (string?)x.Attribute("formatCode") ?? "");
+        var custom = new Dictionary<int, string>();
+        foreach (var element in xml.Descendants().Where(x => x.Name.LocalName == "numFmt"))
+        {
+            if (int.TryParse((string?)element.Attribute("numFmtId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id))
+                custom[id] = (string?)element.Attribute("formatCode") ?? "";
+        }
         return xml.Descendants().FirstOrDefault(x => x.Name.LocalName == "cellXfs")?.Elements().Where(x => x.Name.LocalName == "xf")
-            .Select(x => { int id = (int?)x.Attribute("numFmtId") ?? 0; return (id, custom.GetValueOrDefault(id, "")); }).ToArray() ?? Array.Empty<(int, string)>();
+            .Select(x => { int id = int.TryParse((string?)x.Attribute("numFmtId"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : 0; return (id, custom.GetValueOrDefault(id, "")); }).ToArray() ?? Array.Empty<(int, string)>();
     }
     private static string Format(string? value, string type, int style, (int Id, string Pattern)[] formats, string[] shared, bool date1904)
     {
@@ -149,8 +160,18 @@ internal sealed class SpreadsheetPreviewService
     }
     private static bool LooksLikeDate(string pattern)
     {
-        bool quoted = false; var clean = new System.Text.StringBuilder();
-        foreach (char c in pattern) { if (c == '"') quoted = !quoted; else if (!quoted) clean.Append(char.ToLowerInvariant(c)); }
+        bool quoted = false, bracketed = false;
+        var clean = new System.Text.StringBuilder();
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            char c = pattern[i];
+            if (quoted) { if (c == '"') quoted = false; continue; }
+            if (bracketed) { if (c == ']') bracketed = false; continue; }
+            if (c == '"') { quoted = true; continue; }
+            if (c == '[') { bracketed = true; continue; }
+            if (c is '\\' or '_' or '*') { i++; continue; }
+            clean.Append(char.ToLowerInvariant(c));
+        }
         string s = clean.ToString(); return s.Contains('y') || s.Contains('d') || (s.Contains('h') && s.Contains('m'));
     }
 }

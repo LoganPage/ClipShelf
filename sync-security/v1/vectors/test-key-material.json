@@ -1,0 +1,79 @@
+{
+  "testOnly": true,
+  "containsSecretMaterial": true,
+  "warning": "TEST VECTOR KEYS ONLY. NEVER USE IN A PRODUCT OR LOG.",
+  "keys": {
+    "initiatorIdentity": {
+      "curve": "P-256",
+      "d": "yqdIYxITvUcMBaDKslk0XhN2p4fO-QGj1j-KN6PxNzM",
+      "x": "QSyffjJrILjoofLtALLMI9mm_nfHwh4qGV71F67-AZU",
+      "y": "mJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI"
+    },
+    "responderIdentity": {
+      "curve": "P-256",
+      "d": "vSqGgcm6CEQstmzUJNUEJc0VQ_6FNmes-kcJ2ITAbG4",
+      "x": "heNEPv_y6Qs9FsCb1Tn31qJJm1_jZWbN_xH0y5RiAUs",
+      "y": "6qXPa0K54ZaKb81VjpFt7Gw8bvp7VUpgygM8k5vV5M4"
+    },
+    "initiatorEphemeral": {
+      "curve": "P-256",
+      "d": "JSs4IGozF70jp0OYn9Vr4KX2KMwHQdZUQruplc8o8YU",
+      "x": "5QFdggPyyPjYyfGfJL_X6AFnlHH_DdMoqzeQdDYfKh8",
+      "y": "12wHt04bQtaDpadkHT2TG1KNU06iV0u0-Zcca6wXHzQ"
+    },
+    "responderEphemeral": {
+      "curve": "P-256",
+      "d": "OznO-rSnznzVUSkJhyNj26K9VPYbo_o0xpRz2MzosCk",
+      "x": "nfAoYuf1FkpumszWkrxV7ailWAK8Ubye2RUouUN9gS8",
+      "y": "jhA3D1_m06asGrg8v11Yaiq4-ufPcyutfSvZE_6KQus"
+    },
+    "sessionInitiatorEphemeral": {
+      "curve": "P-256",
+      "d": "OIGwfsV97MEeMJk-5LYbEKmEnEyu5Y8ZeZVU0kdi9cY",
+      "x": "us51Ix1uJYUvRb5E81s9yEF6iSHt1bkF48GswepTmgo",
+      "y": "ezpwFwReHJtoe3ggbjX2KcivfIyS5nhLwSAV8BiZPlE"
+    },
+    "sessionResponderEphemeral": {
+      "curve": "P-256",
+      "d": "ouVqvGdlrmCoZ8sT-JoYKunr5ftt4f5z1Q6XvbO7qew",
+      "x": "aGKwB3g3eaT3NNdb1AMXNBgHm4Yr-ySCkrUmUhP-WYo",
+      "y": "q84y9CAnT00n5HuQVKhdhi6YjOmc86IpfFRg1zC6SC8"
+    },
+    "pairingRecoveryInitiatorIdentity": {
+      "curve": "P-256",
+      "d": "Py-zD5pT_F-sN1kjUfEAF_8gYDNJBqaELckOlWq-rHc",
+      "x": "FvnlK4uo_zIrjAaojGr5seKR0UhJ5FEQ98-S5wd44Co",
+      "y": "lgtMKn1u6iujyWzTE1y_KjQq3DtmdD1dkYPjd8fz598"
+    },
+    "pairingRecoveryResponderIdentity": {
+      "curve": "P-256",
+      "d": "SArZ3VfMH2g3X2Fa4IoL3YvzC4XlJBJQpIzJr6jafXQ",
+      "x": "fPU_7x6RjbpxAmLev49KgZFZL_XDY5q36j_TD1JQg-U",
+      "y": "jWHnc87pYLXVQ9qS9LHMhgcCdlcrg681QHiQOV-LUik"
+    },
+    "pairingRecoveryInitiatorEphemeral": {
+      "curve": "P-256",
+      "d": "9c4eE3ImbrNT0BUgWnfqkIe8SUBxXBasMaaB742y7XU",
+      "x": "YFOMYFsE0a-Pd_wKnXW6sTwpBpnjZbFXosuLcKAuuCE",
+      "y": "c1cY4ZIjsv9JSHTM5UCvlU5OhAgZXih1c9AexJAPUc4"
+    },
+    "pairingRecoveryResponderEphemeral": {
+      "curve": "P-256",
+      "d": "I-qKntPCZk3ILdlJe42NFg3cbe98QA0ORF5dO5tcGck",
+      "x": "hyNmddYymFJmrtFqd6JX3PsowFxcsi8Y1I9TxuoK7L4",
+      "y": "QkdNK57zQjaFDAVW8w3KwtZASr0BfvWvvZHiT-rwzkY"
+    },
+    "sessionRecoveryInitiatorEphemeral": {
+      "curve": "P-256",
+      "d": "OjTpYCeBcApm1FTvfljy9FsRWdOi2GPmEIEjLB8c34g",
+      "x": "HZnAAtS8EjJadBV1Ve2hEhTjI6p5wXwXB0FvAqobNZg",
+      "y": "rVwRmWxWmzINDf4-gF9bS3rw58mFCHTFxIJelcvT8WM"
+    },
+    "sessionRecoveryResponderEphemeral": {
+      "curve": "P-256",
+      "d": "LLw8-WZi1_AKvtuE0Np1agyvSTG-HhMu42Ja5IahX24",
+      "x": "Q_O-AlJgDayrClGlD0UNC_jUn9Lq-UZesx8Lt-S_LMw",
+      "y": "PWgJz9iKqQphrp3_Bh_Ffdci-wK1xJi8MJEsXwSd9Nc"
+    }
+  }
+}

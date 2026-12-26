@@ -9,33 +9,45 @@ using System.Windows.Threading;
 namespace ClipShelf;
 
 /// <summary>
-/// Lets DWM own the top-level contour. The client must remain opaque and rectangular:
-/// do not add a second rounded clip/stroke, a window region, or per-pixel transparency.
+/// Lets DWM own the top-level contour. The client stays rectangular: do not add a second
+/// rounded clip/stroke, a window region, or a layered (AllowsTransparency) window.
 /// WindowChrome must retain its nonzero glass margin to stay on WPF's DWM path.
+/// A window created with <c>backdrop: true</c> shows the system Acrylic backdrop through its
+/// client where <see cref="WindowBackdrop.Available"/>; otherwise it stays opaque.
 /// </summary>
 // Native ownership/policy: https://learn.microsoft.com/windows/apps/desktop/modernize/ui/apply-rounded-corners
 // Attributes and physical border units: https://learn.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
 public sealed class WindowAppearance : IDisposable
 {
     private const int ImmersiveDarkMode = 20, CornerPreference = 33, BorderColor = 34,
-        CaptionColor = 35, TextColor = 36, VisibleFrameBorderThickness = 37;
-    private const uint ColorDefault = 0xffffffff;
+        CaptionColor = 35, TextColor = 36, VisibleFrameBorderThickness = 37, SystemBackdropType = 38;
+    private const uint ColorDefault = 0xffffffff, ColorNone = 0xfffffffe;
+    private const uint BackdropNone = 1, BackdropMica = 2;
     private const int WmDpiChanged = 0x02e0, WmThemeChanged = 0x031a, WmDwmCompositionChanged = 0x031e;
+    private const int GwlStyle = -16, WsSysMenu = 0x00080000;
     private readonly Window window;
+    private readonly bool backdrop;
     private readonly DependencyPropertyDescriptor? stateDescriptor;
     private HwndSource? source;
     private nint handle;
     private bool disposed, refreshQueued, forceQueued;
     private AppearanceValues? applied;
-    private sealed record AppearanceValues(uint Corners, uint Dark, uint Border, uint Caption, uint Text);
+    private Color? opaqueCompositionBackground;
+    private bool backdropReported;
+    private sealed record AppearanceValues(uint Corners, uint Dark, uint Border, uint Caption, uint Text, bool Backdrop);
 
     public WindowAppearanceStatus LastStatus { get; private set; } = new();
+    /// <summary>True while the system backdrop shows through the client.</summary>
+    public bool BackdropActive { get; private set; }
+    /// <summary>Raised when the backdrop turns on or off (system transparency, high contrast, theme).</summary>
+    public event Action? BackdropChanged;
 
-    public WindowAppearance(Window window)
+    public WindowAppearance(Window window, bool backdrop = false)
     {
         ArgumentNullException.ThrowIfNull(window);
         window.Dispatcher.VerifyAccess();
         this.window = window;
+        this.backdrop = backdrop;
         // WPF defers the native state change (and StateChanged) while a window is hidden.
         // Observe the requested state as well, so the next show already has the right contour.
         stateDescriptor = DependencyPropertyDescriptor.FromProperty(Window.WindowStateProperty, typeof(Window));
@@ -104,18 +116,23 @@ public sealed class WindowAppearance : IDisposable
             // Windows 10 and unsupported sessions retain the normal system frame/shape.
             // There is deliberately no manually rounded fallback to reintroduce double contours.
             applied = null;
+            SetBackdrop(false);
             LastStatus = new WindowAppearanceStatus { Supported = supported, CompositionResult = compositionResult,
                 CompositionEnabled = composition, ApplyCount = LastStatus.ApplyCount };
             return;
         }
 
         bool highContrast = SystemParameters.HighContrast;
+        bool useBackdrop = backdrop && WindowBackdrop.Available;
         var values = new AppearanceValues(
             window.WindowState == WindowState.Maximized ? 1u : 2u,
             !highContrast && ThemeManager.IsDark ? 1u : 0u,
-            highContrast ? ColorDefault : ResourceColor("BorderBrush"),
-            highContrast ? ColorDefault : ResourceColor("BackgroundBrush"),
-            highContrast ? ColorDefault : ResourceColor("TextBrush"));
+            // The system's shadow is as dark at its edge as our line, so together they blur into one grey rim. White stands clean without it; dark needs the line.
+            highContrast ? ColorDefault : RuntimeFeatureSwitches.PanelLayout && !ThemeManager.IsDark ? ColorNone : ResourceColor("BorderBrush"),
+            // A caption colour would paint over the backdrop in the extended frame.
+            highContrast ? ColorDefault : useBackdrop ? ColorNone : ResourceColor("BackgroundBrush"),
+            highContrast ? ColorDefault : ResourceColor("TextBrush"),
+            useBackdrop);
         if (!force && applied == values) return;
 
         // The system chooses its own radius and physical-pixel border at this window's DPI.
@@ -126,7 +143,9 @@ public sealed class WindowAppearance : IDisposable
         int captionResult = Set(CaptionColor, values.Caption);
         int textResult = Set(TextColor, values.Text);
         int thicknessResult = DwmGetWindowAttribute(handle, VisibleFrameBorderThickness, out uint thickness, sizeof(uint));
+        int backdropResult = backdrop ? Set(SystemBackdropType, useBackdrop ? BackdropMica : BackdropNone) : 0;
         applied = values;
+        SetBackdrop(useBackdrop && backdropResult == 0);
         LastStatus = new WindowAppearanceStatus
         {
             Supported = true, CompositionResult = compositionResult, CompositionEnabled = true,
@@ -137,6 +156,29 @@ public sealed class WindowAppearance : IDisposable
             VisibleBorderThicknessPixels = thicknessResult == 0 ? thickness : null,
             ApplyCount = LastStatus.ApplyCount + 1
         };
+    }
+
+    private void SetBackdrop(bool active)
+    {
+        if (source?.CompositionTarget is { } target)
+        {
+            opaqueCompositionBackground ??= target.BackgroundColor;
+            target.BackgroundColor = active ? Colors.Transparent : opaqueCompositionBackground.Value;
+        }
+        if (handle != 0 && backdrop)
+        {
+            // DWM draws its own caption buttons on an extended frame; ClipShelf draws its own.
+            // They only appear while the window has a system menu, so drop it with the backdrop.
+            int style = GetWindowLong(handle, GwlStyle);
+            int next = active ? style & ~WsSysMenu : style | WsSysMenu;
+            if (next != style) SetWindowLong(handle, GwlStyle, next);
+        }
+        // The first outcome is always reported: the window predicted it before it had a handle,
+        // and a backdrop DWM refuses (no composition, an unsupported session) must still fall back.
+        if (BackdropActive == active && backdropReported) return;
+        backdropReported = true;
+        BackdropActive = active;
+        BackdropChanged?.Invoke();
     }
 
     private uint ResourceColor(string key)
@@ -167,6 +209,9 @@ public sealed class WindowAppearance : IDisposable
     [DllImport("dwmapi.dll")] private static extern int DwmIsCompositionEnabled([MarshalAs(UnmanagedType.Bool)] out bool enabled);
     [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(nint window, int attribute, ref uint value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint window, int attribute, out uint value, int size);
+    [DllImport("user32.dll", EntryPoint = "DefWindowProcW")] private static extern nint DefWindowProc(nint window, int message, nint wParam, nint lParam);
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")] private static extern int SetWindowLong(nint window, int index, int value);
 }
 
 /// <summary>Last native request/results for diagnostics; accepting a corner hint is not proof of visible rounding.</summary>

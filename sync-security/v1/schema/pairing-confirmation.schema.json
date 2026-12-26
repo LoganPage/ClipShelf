@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipshelf.dev/schema/sync-security/v1/pairing-confirmation.schema.json",
+  "allOf": [
+    { "$ref": "envelope.schema.json#/$defs/base" },
+    { "type": "object", "properties": {
+      "securityProtocolVersion": { "const": 1 }, "messageType": { "const": "pairingConfirmation" }, "messageId": { "$ref": "envelope.schema.json#/$defs/uuidV4" }, "sentAtUtc": { "type": "string" },
+      "body": { "type": "object", "required": ["pairingId", "confirmerRole", "signature", "confirmationMac"], "properties": {
+        "pairingId": { "$ref": "envelope.schema.json#/$defs/base64url16" }, "confirmerRole": { "$ref": "envelope.schema.json#/$defs/role" }, "signature": { "$ref": "envelope.schema.json#/$defs/p1363Signature" }, "confirmationMac": { "$ref": "envelope.schema.json#/$defs/base64url32" }
+      }, "additionalProperties": false }
+    }, "unevaluatedProperties": false }
+  ]
+}

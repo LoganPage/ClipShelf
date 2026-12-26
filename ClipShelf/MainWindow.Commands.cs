@@ -30,7 +30,7 @@ public partial class MainWindow
             { rowLayoutTransition.Cancel(HistoryList); rowLayoutTransition.ClearExits(HistoryExitLayer); } };
         GotKeyboardFocus += (_, e) => { interactionVersion++; KeepFocusInsideSettings(e); };
         Activated += (_, _) => { interactionVersion++; EnsureSettingsFocus(); };
-        Deactivated += (_, _) => { interactionVersion++; HistoryList.CancelWheelMotion(); };
+        Deactivated += (_, _) => { interactionVersion++; if (!RuntimeFeatureSwitches.PanelLayout) HistoryList.CancelWheelMotion(); };
         IsVisibleChanged += (_, _) => interactionVersion++;
         HistoryList.GotKeyboardFocus += (_, e) => {
             // The actual container is authoritative, including Tab and accessibility focus.
@@ -59,8 +59,14 @@ public partial class MainWindow
         };
     }
 
-    internal void HandleApplicationDeactivated()
+    internal void HandleApplicationDeactivated(bool hiding = false)
     {
+        // Another program in front leaves the panel in sight: what moves comes to its end as ever, and only a press under way is given up.
+        if (RuntimeFeatureSwitches.PanelLayout && !hiding && IsVisible && WindowState != WindowState.Minimized)
+        {
+            PopupToggle.Close(FolderFilterPopup); FocusCuePolicy.Reset(this); interactionVersion++; EndDrag(); return;
+        }
+        if (FolderFilterPopup?.IsOpen == true) FolderFilterPopup.IsOpen = false;
         FocusCuePolicy.Reset(this); interactionVersion++; HistoryList.CancelWheelMotion(); EndDrag();
         rowLayoutTransition.Cancel(HistoryList);
         rowLayoutTransition.ClearExits(HistoryExitLayer);
@@ -93,7 +99,7 @@ public partial class MainWindow
         {
             if (start < 0) start = focusedId is Guid focused ? visible.FindIndex(item => item.Id == focused) : index;
             if (start < 0) start = index;
-            SelectRangeWithBase(start, index, ctrl ? Selected().Select(item => item.Id).ToHashSet() : null);
+            SelectRangeWithBase(start, index, ctrl ? CaptureRangeSelectionBase() : null);
         }
         else if (ctrl)
         {
@@ -104,7 +110,14 @@ public partial class MainWindow
         }
         else if (CanDeselectOnClick(index, modifiers))
         {
-            HistoryList.ReplaceSelection(Array.Empty<ClipItem>());
+            updatingSelectionOrder = true;
+            try
+            {
+                selectionOrder.Clear();
+                HistoryList.ReplaceSelection(Array.Empty<ClipItem>());
+            }
+            finally { updatingSelectionOrder = false; }
+            if (!refreshing) UpdateSelectionBadges();
             // A cleared selection still has a useful keyboard position and Shift anchor.
             anchor = index; anchorId = focusedId = visible[index].Id;
         }
@@ -121,7 +134,7 @@ public partial class MainWindow
         HistoryList.CancelWheelMotion();
         if (index < 0 || index >= visible.Count) return;
         // Take the snapshot before Ctrl+click toggles its starting row.
-        dragBaseSelection = modifiers.HasFlag(ModifierKeys.Control) ? Selected().Select(item => item.Id).ToHashSet() : null;
+        dragBaseSelection = modifiers.HasFlag(ModifierKeys.Control) ? CaptureRangeSelectionBase() : null;
         pointerDown = true; dragging = false; suppressDragRelease = false;
         downIndex = index; downPoint = point;
         if (activationOnly) { pendingDeselectId = null; pointerDown = false; interactionVersion++; return; }
@@ -139,7 +152,7 @@ public partial class MainWindow
         Guid? candidate = pointerDown && !wasDragging ? pendingDeselectId : null;
         bool withinList = point.X >= 0 && point.X < HistoryList.ActualWidth
             && point.Y >= 0 && point.Y < HistoryList.ActualHeight;
-        int releasedIndex = withinList ? (int)Math.Floor((point.Y + (HistoryScroll?.VerticalOffset ?? 0)) / RowHeight) : -1;
+        int releasedIndex = withinList ? (int)Math.Floor((point.Y - ListTopInset + (HistoryScroll?.VerticalOffset ?? 0)) / RowHeight) : -1;
         bool releasedOnCandidate = candidate is not null && releasedIndex >= 0 && releasedIndex < visible.Count
             && visible[releasedIndex].Id == candidate;
         EndDrag();
@@ -177,8 +190,20 @@ public partial class MainWindow
         // Focusing a WPF ListBoxItem can trigger native selection behavior; preserve our
         // explicit selection, especially Ctrl+arrows and the Ctrl+Space focus-only case.
         var selection = HistoryList.SelectedItems.Cast<ClipItem>().ToArray();
+        var orderSnapshot = selectionOrder.ToArray();
         container.Focus();
-        if (!selection.ToHashSet().SetEquals(HistoryList.SelectedItems.Cast<ClipItem>())) HistoryList.ReplaceSelection(selection);
+        if (!selection.ToHashSet().SetEquals(HistoryList.SelectedItems.Cast<ClipItem>()))
+        {
+            updatingSelectionOrder = true;
+            try
+            {
+                selectionOrder.Clear();
+                selectionOrder.AddRange(orderSnapshot);
+                HistoryList.ReplaceSelection(selection);
+            }
+            finally { updatingSelectionOrder = false; }
+            if (!refreshing) UpdateSelectionBadges();
+        }
     }
 
     private void NavigateHistory(Key key, ModifierKeys modifiers)
@@ -203,7 +228,7 @@ public partial class MainWindow
         {
             int start = anchorId is Guid id ? visible.FindIndex(item => item.Id == id) : -1;
             if (start < 0) start = Math.Clamp(current, 0, visible.Count - 1);
-            if (ctrl) keyboardRangeBase ??= Selected().Select(item => item.Id).ToHashSet();
+            if (ctrl) keyboardRangeBase ??= CaptureRangeSelectionBase();
             else keyboardRangeBase = null;
             SelectRangeWithBase(start, index, keyboardRangeBase);
         }
@@ -244,26 +269,42 @@ public partial class MainWindow
         return string.Equals(value, shortcut, StringComparison.OrdinalIgnoreCase);
     }
 
+    private void CancelDragForKey()
+    {
+        if (pointerDown || dragging) EndDrag(applyPending: false);
+    }
+
     internal async Task<bool> HandleHistoryKeyAsync(Key key, ModifierKeys modifiers, DependencyObject? origin)
     {
+        if (HistoryListBox.IsModifierKey(key)) return false;
         interactionVersion++;
         if (quitting) return false;
-        if (preview?.IsVisible == true) return true;
+        // The key of another action's former place does nothing in the list; anywhere else it is an ordinary key.
+        if (!SettingsOverlay.IsVisible && !KeyMap.Translate(Store.Settings, preview: false, Ancestor<TextBoxBase>(origin) is not null, ref key, ref modifiers)) return IsHistoryContentOrigin(origin);
+        if (preview?.IsVisible == true)
+        {
+            if (key == Key.Space && modifiers == ModifierKeys.None && IsHistoryContentOrigin(origin)) { TogglePreview(); return true; }
+            return true;
+        }
         if (SettingsOverlay.Visibility == Visibility.Visible)
         {
             if (key == Key.Escape && modifiers == ModifierKeys.None && Ancestor<TextBox>(origin)?.Tag as string != "ShortcutRecorder")
             {
                 if (SettingsContent.Content is SettingsPanel panel && panel.TryCloseShortcutHelp()) return true;
+                if (SettingsContent.Content is SettingsPanel pages && pages.CancelAsking()) return true;
                 CloseSettings(); return true;
             }
             return false;
         }
-        if (key == Key.F && modifiers == ModifierKeys.Control) { SearchBox.Focus(); SearchBox.SelectAll(); return true; }
+        if (MatchesShortcut(key, modifiers, Store.Settings.SearchHotKey)) { CancelDragForKey(); OpenPanelSearch(); SearchBox.Focus(); SearchBox.SelectAll(); return true; }
         if (key == Key.Escape && modifiers == ModifierKeys.None)
         {
+            CancelDragForKey();
+            if (TryCloseFolderFilterPopup()) return true;
+            if (ClosePanelSearch()) return true;
             if (!string.IsNullOrEmpty(SearchBox.Text)) SearchBox.Clear();
             else if (HistoryList.SelectedItems.Count > 0) ClearSelectionState();
-            else Hide();
+            else HideToTray();
             return true;
         }
         bool searchOrigin = IsWithin(origin, SearchBox);
@@ -276,7 +317,7 @@ public partial class MainWindow
             return true;
         }
         if (Ancestor<TextBoxBase>(origin) is not null) return false;
-        if (key == Key.Z && modifiers == ModifierKeys.Control) { UndoHistoryDelete(); return true; }
+        if (key == Key.Z && modifiers == ModifierKeys.Control) { CancelDragForKey(); UndoHistoryDelete(); return true; }
         if (IsContextMenuGesture(key, modifiers) && IsWithin(origin, HistoryList))
         {
             var item = Ancestor<ListBoxItem>(origin)?.DataContext as ClipItem;
@@ -286,11 +327,12 @@ public partial class MainWindow
         // In particular, Enter/Space must reach an actual focused Button unchanged.
         if (!IsHistoryContentOrigin(origin)) return false;
         if (Ancestor<ListBoxItem>(origin)?.DataContext is ClipItem focusedItem) focusedId = focusedItem.Id;
-        if (!HistoryShortcutPolicy.IsReserved(Store.Settings.ClearSelectionHotKey) && MatchesShortcut(key, modifiers, Store.Settings.ClearSelectionHotKey)) { ClearSelectionState(); return true; }
-        if (!HistoryShortcutPolicy.IsReserved(Store.Settings.PinHotKey) && MatchesShortcut(key, modifiers, Store.Settings.PinHotKey)) { Store.TogglePinned(Selected().Select(item => item.Id)); return true; }
+        if (!HistoryShortcutPolicy.IsReserved(Store.Settings.ClearSelectionHotKey) && MatchesShortcut(key, modifiers, Store.Settings.ClearSelectionHotKey)) { CancelDragForKey(); ClearSelectionState(); return true; }
+        if (!HistoryShortcutPolicy.IsReserved(Store.Settings.PinHotKey) && MatchesShortcut(key, modifiers, Store.Settings.PinHotKey)) { CancelDragForKey(); TogglePinnedItems(Selected().Select(item => item.Id)); return true; }
         if ((modifiers & (ModifierKeys.Alt | ModifierKeys.Windows)) != 0) return false;
         if (key is Key.Up or Key.Down or Key.Home or Key.End or Key.PageUp or Key.PageDown)
         {
+            CancelDragForKey();
             if (await WaitForSearchForKey()) NavigateHistory(key, modifiers);
             return true;
         }
@@ -298,22 +340,32 @@ public partial class MainWindow
         {
             if (key == Key.A)
             {
-                HistoryList.SelectAll();
+                CancelDragForKey();
+                updatingSelectionOrder = true;
+                try
+                {
+                    selectionOrder.Clear();
+                    selectionOrder.AddRange(visible.Select(item => item.Id));
+                    HistoryList.SelectAll();
+                }
+                finally { updatingSelectionOrder = false; }
+                UpdateActions();
                 int index = Math.Max(0, FocusedHistoryIndex());
                 if (visible.Count > 0) { anchor = index; anchorId = visible[index].Id; FocusHistoryItem(index); }
                 return true;
             }
-            if (key == Key.C) { await CopyItems(Selected()); return true; }
+            if (key == Key.C) { CancelDragForKey(); await CopyItems(Selected()); return true; }
             if (key == Key.Space)
             {
+                CancelDragForKey();
                 int index = FocusedHistoryIndex();
                 if (index >= 0) { ApplyRowSelection(index, ModifierKeys.Control); FocusHistoryItem(index); }
                 return true;
             }
         }
         if (modifiers != ModifierKeys.None) return false;
-        if (key == Key.Space) { TogglePreview(); return true; }
-        if (key == Key.Delete) { DeleteSelection(); return true; }
+        if (key == Key.Space) { CancelDragForKey(); TogglePreview(); return true; }
+        if (key == Key.Delete) { CancelDragForKey(); DeleteSelection(); return true; }
         return false;
     }
 
@@ -341,7 +393,8 @@ public partial class MainWindow
         if (count == 0) return;
         rowLayoutTransition.CaptureExits(HistoryList, ids, HistoryExitLayer);
         Store.Remove(ids); UpdateActions();
-        ShowStatus($"已删除 {count} 条记录 · Ctrl+Z 撤销");
+        // The panel's message carries an undo button.
+        ShowStatus($"已删除 {count} 条记录" + (RuntimeFeatureSwitches.PanelLayout ? "" : " · Ctrl+Z 撤销"));
     }
 
     private void UndoDelete_Click(object sender, RoutedEventArgs e) => UndoHistoryDelete();
@@ -349,7 +402,7 @@ public partial class MainWindow
     {
         if (!Store.CanUndoDelete) return;
         int restored = Store.UndoDelete(); UpdateActions();
-        ShowStatus(restored == 0 ? "该批记录已存在或历史已满，未恢复记录" : $"已恢复 {restored} 条记录；已有内容和新记录优先保留");
+        ShowStatus(restored == 0 ? "该批记录已存在或历史已满，未恢复记录" : $"已恢复 {restored} 条记录" + (RuntimeFeatureSwitches.PanelLayout ? "" : "；已有内容和新记录优先保留"));
     }
 
     internal ContextMenu BuildHistoryContextMenu(ClipItem? item)
@@ -371,7 +424,7 @@ public partial class MainWindow
         {
             var icon = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 16,
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-            var entry = new MenuItem { Header = text, InputGestureText = gesture, IsEnabled = enabled,
+            var entry = new MenuItem { Header = text, InputGestureText = KeyMap.Commands.FirstOrDefault(own => own.List && own.Usual == gesture) is { } own && (own.Name != "Preview" || Store.Settings.ActionKeys?.ContainsKey("Preview") == true) ? KeyMap.Shown(Store.Settings, own.Name) : gesture, IsEnabled = enabled,
                 Icon = icon, Style = (Style)FindResource("FluentMenuItem") };
             AutomationProperties.SetName(entry, text);
             entry.Click += (_, _) => { menu.IsOpen = false; action(); };
@@ -383,10 +436,12 @@ public partial class MainWindow
         {
             var items = Selected().ToArray(); string count = items.Length > 1 ? $" {items.Length} 条记录" : "";
             Add("复制" + count, "Ctrl+C", "\uE8C8", async () => await CopyItems(items), items.Length > 0);
-            Add("预览", "Space", "\uE890", () => PreviewHistoryItem(items[0]), items.Length == 1);
+            Add("预览", "Space", "\uE890", () => OpenSelectionPreview(items), items.Length > 0);
             string pinGesture = HistoryShortcutPolicy.IsReserved(Store.Settings.PinHotKey) ? "" : Store.Settings.PinHotKey;
             Add((items.All(clip => clip.IsPinned) ? "取消置顶" : "置顶") + count, pinGesture, "\uE718",
-                () => Store.TogglePinned(items.Select(clip => clip.Id)), items.Length > 0, shortcutPriority: true);
+                () => TogglePinnedItems(items.Select(clip => clip.Id)), items.Length > 0, shortcutPriority: true);
+            if (RuntimeFeatureSwitches.PanelLayout)
+                Add((items.All(clip => clip.IsFavorite) ? "取消收藏" : "收藏") + count, "", "\uE734", () => ToggleFavoriteItems(items.Select(clip => clip.Id)), items.Length > 0);
             Add("删除" + count, "Delete", "\uE74D", () => DeleteHistoryItems(items), items.Length > 0);
             menu.Items.Add(new Separator { Style = (Style)FindResource("FluentMenuSeparator") });
         }
@@ -397,6 +452,7 @@ public partial class MainWindow
 
     internal bool HandleHistoryMenuKey(ContextMenu menu, Key key, ModifierKeys modifiers)
     {
+        if (!KeyMap.Translate(Store.Settings, preview: false, typing: false, ref key, ref modifiers)) return false;
         // ContextMenu is a separate popup route; use exactly the menu's captured targets.
         // Enter/Space activate the highlighted menu item; navigation remains native.
         if (key is Key.Enter or Key.Space or Key.Up or Key.Down or Key.Left or Key.Right or Key.Escape) return false;
@@ -422,26 +478,63 @@ public partial class MainWindow
         historyContextMenu = menu; menu.IsOpen = true;
     }
 
-    private void PreviewHistoryItem(ClipItem item)
+    // Several selected, as on the Mac: the preview opens on the newest of them and
+    // ↑/↓ step only between the selected records, newest to oldest, keeping the selection.
+    private void OpenSelectionPreview(IReadOnlyList<ClipItem> selected)
     {
-        int index = visible.IndexOf(item);
-        if (index < 0) return;
-        OpenDocumentPreview(index);
+        if (selected.Count == 0) return;
+        if (selected.Count == 1) { OpenDocumentPreview(visible.IndexOf(selected[0])); return; }
+        OpenPreview(selected.OrderByDescending(item => item.IsPinned).ThenByDescending(item => item.CreatedAt).ToArray(), 0, keepSelection: true);
     }
 
-    private void OpenDocumentPreview(int index)
+    /// <summary>A record's own preview button: opens it, moves an open preview to it, or closes the preview that already shows it.</summary>
+    internal void PreviewRecord(ClipItem item)
+    {
+        int index = visible.FindIndex(candidate => candidate.Id == item.Id);
+        if (index < 0) return;
+        if (preview is { IsVisible: true } open)
+        {
+            if (open.CurrentRecord.Id == item.Id) { TogglePreview(); return; }
+            if (open.IsClosing) open.ResumeFromClose();
+            if (open.ShowRecord(item.Id)) { open.Activate(); return; }
+            preview = null; open.Close(); // It holds other records, such as an earlier selection.
+        }
+        // Among several selected records the selection stays; otherwise the previewed record becomes the selected one.
+        if (HistoryList.SelectedItems.Count > 1 && HistoryList.SelectedItems.Contains(visible[index]))
+        {
+            var selected = HistoryList.SelectedItems.Cast<ClipItem>().OrderByDescending(one => one.IsPinned).ThenByDescending(one => one.CreatedAt).ToArray();
+            OpenPreview(selected, Array.FindIndex(selected, one => one.Id == item.Id), keepSelection: true); return;
+        }
+        CollapseSelection(index); OpenDocumentPreview(index);
+    }
+
+    internal void OpenDocumentPreview(int index)
     {
         if (index < 0 || index >= visible.Count) return;
-        if (preview?.IsVisible == true) { preview.Activate(); return; }
-        var window = new PreviewWindow(visible.ToArray(), index, previewCache, Store.Settings.PrewarmAdjacentPreview) { Owner = this };
-        if (HistoryList.ItemContainerGenerator.ContainerFromIndex(index) is FrameworkElement row)
+        OpenPreview(visible.ToArray(), index, keepSelection: false);
+    }
+
+    private void OpenPreview(ClipItem[] items, int index, bool keepSelection)
+    {
+        if (preview?.IsVisible == true) { if (preview.IsClosing) preview.ResumeFromClose(); preview.Activate(); return; }
+        var window = new PreviewWindow(items, index, previewCache, RuntimeFeatureSwitches.PanelLayout || Store.Settings.PrewarmAdjacentPreview) { Owner = this };
+        if (keepSelection) focusedId = items[index].Id;
+        if (HistoryList.ItemContainerGenerator.ContainerFromItem(items[index]) is FrameworkElement row)
             window.SetAnimationOrigin(row.TranslatePoint(new Point(0, row.ActualHeight / 2), this).Y / Math.Max(1, ActualHeight));
+        window.RowOnScreen = () =>
+        {
+            if (!HistoryList.IsVisible || HistoryList.ItemContainerGenerator.ContainerFromItem(window.CurrentRecord) is not FrameworkElement { IsVisible: true } current) return null;
+            var box = new Rect(current.TranslatePoint(new Point(), HistoryList), current.RenderSize);
+            box.Intersect(new Rect(HistoryList.RenderSize));
+            return box.IsEmpty || box.Height < 4 ? null : new Rect(HistoryList.PointToScreen(box.TopLeft), HistoryList.PointToScreen(box.BottomRight));
+        };
         window.RecordChanged += item => {
             int current = visible.FindIndex(candidate => candidate.Id == item.Id);
             if (current < 0) return;
             // Preview owns keyboard focus. Update only the shelf's logical/visual
             // selection and viewport; focusing the row would steal arrow keys back.
-            CollapseSelection(current); HistoryList.ScrollIntoView(visible[current]);
+            if (keepSelection) focusedId = item.Id; else CollapseSelection(current);
+            HistoryList.ScrollIntoView(visible[current]);
         };
         preview = window;
         window.Closed += (_, _) => {

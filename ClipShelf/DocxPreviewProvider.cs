@@ -8,7 +8,7 @@ namespace ClipShelf;
 internal sealed class DocxPreviewProvider(PreviewCacheService cache) : OoxmlPreviewProvider(cache)
 {
     private DocxPaginationState state = null!; private DocxPaginator paginator = null!;
-    public override bool CanPreview(string file) => PreviewFormatRegistry.Get(file) == PreviewFormat.Word;
+    public override bool CanPreview(string file) => System.IO.Path.GetExtension(file).Equals(".docx", StringComparison.OrdinalIgnoreCase);
     protected override void ReadInfo(CancellationToken token) {
         state = Cache.Model<DocxPaginationState>(Identity.Id + ":docx-checkpoints") ?? new();
         var model = new DocxDocumentModel(Package, Cache, Identity.Id, state.Counters, token); paginator = new(model, state);

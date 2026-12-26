@@ -7,7 +7,7 @@ namespace ClipShelf;
 
 public partial class MainWindow
 {
-    internal ClipItem[] OldHistory(int days) => Store.Items.Where(item => !item.IsPinned && item.CreatedAt < DateTimeOffset.Now.AddDays(-days)).ToArray();
+    internal ClipItem[] OldHistory(int days) => Store.Items.Where(item => !item.IsPinned && !item.IsFavorite && item.RetainedFrom < DateTimeOffset.Now.AddDays(-days)).ToArray();
     internal int CleanOldHistory(IReadOnlyList<ClipItem> confirmed, int days)
     {
         var ids = confirmed.Select(item => item.Id).ToHashSet();
@@ -28,6 +28,7 @@ public partial class MainWindow
         {
             var result = await previewCache.ClearGeneratedAsync(WindowsUpdateService.UpdateDirectory, CancellationToken.None);
             ThumbnailLoader.ClearCache();
+            WindowsIntegration.ClearPasteStaging();
             string size = result.Bytes >= 1024 * 1024 ? $"{result.Bytes / 1048576.0:0.##} MB" : $"{result.Bytes / 1024.0:0.##} KB";
             CleanupStatus = result.Files == 0 ? "暂无可清理的磁盘缓存，已释放缓存引用。" : $"已清理 {result.Files} 个缓存文件，释放 {size} 磁盘空间。";
             if (result.Skipped > 0) CleanupStatus += $" {result.Skipped} 项因占用、权限或安全限制已跳过。";

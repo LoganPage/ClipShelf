@@ -32,7 +32,7 @@ internal static class ThemeTransition
         if (!animate || !surfaces.Contains(name) || current is null)
         {
             if (active.Remove(name, out var prior)) MotionDriver.Current.Cancel(prior.Brush);
-            var final = new SolidColorBrush(color); final.Freeze(); resources[name] = final; return;
+            var final = new SolidColorBrush(color); final.Freeze(); ThemeManager.Publish(name, final); return;
         }
 
         TransitionState state;
@@ -45,7 +45,7 @@ internal static class ThemeTransition
             // are published. A constant binding keeps this short-lived transition
             // brush mutable without introducing an AnimationClock.
             BindingOperations.SetBinding(brush, Brush.OpacityProperty, new Binding { Source = 1d });
-            resources[name] = brush;
+            ThemeManager.Publish(name, brush);
             state = new TransitionState { Brush = brush, Target = color };
             active[name] = state;
         }

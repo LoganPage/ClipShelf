@@ -12,7 +12,21 @@ internal record DocImage(byte[] Bytes, double Width, double Height) : DocBlock;
 internal record DocPageBreak : DocBlock;
 internal record DocTable(DocParagraph[][] Rows, int Columns) : DocBlock;
 internal record DocPlaceholder(string Kind, double Height = 64) : DocBlock;
-internal sealed class DocxDocumentModel
+internal interface IDocPaginationSource
+{
+    int BodyCount { get; }
+    double Width { get; }
+    double Height { get; }
+    double Left { get; }
+    double Right { get; }
+    double Top { get; }
+    double Bottom { get; }
+    SceneRun[] Header { get; }
+    SceneRun[] Footer { get; }
+    HashSet<string> Warnings { get; }
+    DocBlock[] Parse(int index, CancellationToken token);
+}
+internal sealed class DocxDocumentModel : IDocPaginationSource
 {
     private readonly SafeOoxmlPackage package;
     private readonly Dictionary<string, XElement> styles;
@@ -21,9 +35,16 @@ internal sealed class DocxDocumentModel
     private readonly Dictionary<string, (string Path, string Type)> relations;
     private readonly Dictionary<string, int> counters;
     internal XElement[] Body { get; }
-    internal double Width = 794, Height = 1123, Left = 96, Right = 96, Top = 96, Bottom = 96;
-    internal SceneRun[] Header = Array.Empty<SceneRun>(), Footer = Array.Empty<SceneRun>();
-    internal readonly HashSet<string> Warnings = new();
+    public int BodyCount => Body.Length;
+    public double Width { get; } = 794;
+    public double Height { get; } = 1123;
+    public double Left { get; } = 96;
+    public double Right { get; } = 96;
+    public double Top { get; } = 96;
+    public double Bottom { get; } = 96;
+    public SceneRun[] Header { get; } = Array.Empty<SceneRun>();
+    public SceneRun[] Footer { get; } = Array.Empty<SceneRun>();
+    public HashSet<string> Warnings { get; } = new();
     internal OoxmlTheme Theme { get; }
     internal DocxDocumentModel(SafeOoxmlPackage package, PreviewCacheService cache, string id, Dictionary<string, int> counters, CancellationToken token)
     {
@@ -102,7 +123,7 @@ internal sealed class DocxDocumentModel
         return new(runs.ToArray(), p.E("jc").Val() ?? "left", indent.N("left") / 15, indent.N("right") / 15, (indent.N("firstLine") - indent.N("hanging")) / 15,
             spacing.N("before") / 15, spacing.N("after", 120) / 15, lh, p.E("keepNext").On());
     }
-    internal DocBlock[] Parse(int index, CancellationToken token) {
+    public DocBlock[] Parse(int index, CancellationToken token) {
         using var timing = PreviewMetrics.Measure("docx-block-parse"); token.ThrowIfCancellationRequested(); var element = Body[index]; var blocks = new List<DocBlock>();
         if (element.Name.LocalName == "tbl") {
             var rows = element.Elements().Where(e => e.Name.LocalName == "tr").ToArray(); if (rows.Length > 2000) throw SafeOoxmlPackage.Limit();

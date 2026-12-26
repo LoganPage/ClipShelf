@@ -64,9 +64,11 @@ public partial class MainWindow
         Add(Store.Settings.HistoryEnabled ? "暂停历史记录" : "继续历史记录",
             Store.Settings.HistoryEnabled ? "\uE769" : "\uE768",
             () => { Store.Settings.HistoryEnabled = !Store.Settings.HistoryEnabled; ApplyPreferences(); });
-        Add("选择截图文件夹…", "\uE8B7", () => { ShowShelf(); ChooseFolder(); });
+        Add("添加监听文件夹…", "\uE8B7", () => { ShowShelf(); ChooseFolder(); });
         Add("设置", "\uE713", () => { ShowShelf(); OpenSettings(); });
         Divider();
+        // Asks for confirmation over the shelf, like the settings command.
+        Add("清空全部历史…", "\uE74D", () => { ShowShelf(); ConfirmClearHistory(); });
         Add("退出", "\uE8BB", Quit);
         // History belongs in the main shelf: multiline clipboard contents must never
         // turn the taskbar menu into a screen-height document or expose private snippets.

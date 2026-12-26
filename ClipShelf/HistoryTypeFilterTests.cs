@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ClipShelf;
@@ -152,17 +153,237 @@ internal static class HistoryTypeFilterTests
             await Task.Delay(90);
             Check(!SystemParameters.ClientAreaAnimation || topmostRotation.Angle is > 0 and < 35,
                 "Always-on-top pin exposes an interruptible intermediate rotation");
-            await Task.Delay(420);
+            var settleOn = System.Diagnostics.Stopwatch.StartNew();
+            while (Math.Abs(topmostRotation.Angle) >= .01 && settleOn.ElapsedMilliseconds < 1500) await Task.Delay(25);
             Check(Math.Abs(topmostRotation.Angle) < .01, "Always-on-top pin settles vertically when enabled");
             Check(new HistoryStore(data).Settings.AlwaysOnTop, "Always-on-top survives a settings reload");
             topmost.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(!window.Topmost && !store.Settings.AlwaysOnTop, "Always-on-top can be switched off without affecting the window");
-            await Task.Delay(520);
+            var settleOff = System.Diagnostics.Stopwatch.StartNew();
+            while (Math.Abs(topmostRotation.Angle - 35) >= .01 && settleOff.ElapsedMilliseconds < 1500) await Task.Delay(25);
             Check(Math.Abs(topmostRotation.Angle - 35) < .01, "Always-on-top pin returns to its tilted disabled angle");
+
+            // Watched-folder classification & multi-select dropdown filtering.
+            await RunFolderFilterChecksAsync(directory, checks, Check);
         }
         catch (Exception ex) { error = ex.ToString(); }
         File.WriteAllText(Path.Combine(directory, "type-filter-results.json"), JsonSerializer.Serialize(new { passed = error is null, checks, error }, new JsonSerializerOptions { WriteIndented = true }));
         if (window is not null) window.Quit(); else Application.Current.Shutdown(error is null ? 0 : 1);
+    }
+
+    private static async Task RunFolderFilterChecksAsync(string directory, ICollection<string> checks, Action<bool, string> check)
+    {
+        // 1. Disambiguation labels for duplicate leaf names (including CrossDevice).
+        var sampleFolders = new List<WatchedFolder>
+        {
+            new() { Path = @"E:\SampleFolders\Pictures\Screenshots", Content = WatchedFolder.Files },
+            new() { Path = @"C:\SampleFolders\CrossDevice\Phone A (1)\storage\Pictures\Screenshots", Content = WatchedFolder.Files },
+            new() { Path = @"C:\SampleFolders\CrossDevice\Phone A (1)\storage\DCIM\Camera", Content = WatchedFolder.Images },
+            new() { Path = @"E:\SampleFolders\下载", Content = WatchedFolder.Files, IncludeSubfolders = true }
+        };
+        var labels = HistoryFolderFilter.BuildOptions(sampleFolders);
+        check(labels.Count == 4
+            && labels[0].Label == "Screenshots (E:)"
+            && labels[1].Label == "Screenshots (Phone A (1))"
+            && labels[2].Label == "Camera"
+            && labels[3].Label == "下载",
+            $"Folder filter disambiguates colliding names cleanly ({string.Join(", ", labels.Select(l => l.Label))})");
+
+        sampleFolders[1].Name = "手机截图"; sampleFolders[1].Enabled = false; sampleFolders[2].Name = "下载";
+        var named = HistoryFolderFilter.BuildOptions(sampleFolders).Select(option => option.Label).ToArray();
+        check(named.SequenceEqual(["Screenshots", "手机截图", "下载 #2", "下载"]), $"Custom folder names replace the folder's own, stay unique, and remain for switched-off folders ({string.Join(", ", named)})");
+
+        // 2. End-to-end dropdown UI + multi-select filtering + type/search composition + folder removal pruning.
+        string folderData = Path.Combine(directory, "folder-filter-data");
+        string pcShots = Path.Combine(directory, "PC", "Pictures", "Screenshots");
+        string phoneShots = Path.Combine(directory, "CrossDevice", "Phone A (1)", "storage", "Pictures", "Screenshots");
+        string phoneCam = Path.Combine(directory, "CrossDevice", "Phone A (1)", "storage", "DCIM", "Camera");
+        string downloads = Path.Combine(directory, "Downloads");
+        string downloadsSub = Path.Combine(downloads, "sub");
+        Directory.CreateDirectory(pcShots); Directory.CreateDirectory(phoneShots);
+        Directory.CreateDirectory(phoneCam); Directory.CreateDirectory(downloadsSub);
+
+        var store = new HistoryStore(folderData);
+        store.Settings.WatchScreenshots = false;
+        store.Settings.WatchedFolders = new List<WatchedFolder>
+        {
+            new() { Path = pcShots, Content = WatchedFolder.Files },
+            new() { Path = phoneShots, Content = WatchedFolder.Files },
+            new() { Path = phoneCam, Content = WatchedFolder.Images },
+            new() { Path = downloads, Content = WatchedFolder.Files, IncludeSubfolders = true }
+        };
+
+        var clipText = new ClipItem { Kind = ClipKind.Text, Title = "普通剪贴板文字 Alpha", Text = "普通剪贴板文字 Alpha" };
+        var pcImg = new ClipItem { Kind = ClipKind.Image, Title = "pc-shot.png", SourcePath = Path.Combine(pcShots, "pc-shot.png"), ImagePath = Path.Combine(folderData, "pc.png") };
+        var phoneImg = new ClipItem { Kind = ClipKind.Image, Title = "Screenshot_phone.jpg", SourcePath = Path.Combine(phoneShots, "Screenshot_phone.jpg"), ImagePath = Path.Combine(folderData, "phone.png") };
+        var camImg = new ClipItem { Kind = ClipKind.Image, Title = "海边日落.jpg", SourcePath = Path.Combine(phoneCam, "海边日落.jpg"), ImagePath = Path.Combine(folderData, "cam.png") };
+        var dlFile = new ClipItem { Kind = ClipKind.File, Title = "Alpha-report.pdf", FilePaths = new() { Path.Combine(downloadsSub, "Alpha-report.pdf") }, SourcePath = Path.Combine(downloadsSub, "Alpha-report.pdf") };
+        var dlImg = new ClipItem { Kind = ClipKind.Image, Title = "dl-banner.png", SourcePath = Path.Combine(downloadsSub, "dl-banner.png"), ImagePath = Path.Combine(folderData, "dl.png") };
+        store.Add(clipText); store.Add(pcImg); store.Add(phoneImg); store.Add(camImg); store.Add(dlFile); store.Add(dlImg);
+
+        var window = new MainWindow(store, demo: true) { Width = 760, Height = 610, Left = -12000, Top = -12000, ShowActivated = false, ShowInTaskbar = false };
+        try
+        {
+            window.Show();
+            async Task Idle() { await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); window.UpdateLayout(); }
+            await Idle();
+
+            var list = (HistoryListBox)window.FindName("HistoryList");
+            var search = (TextBox)window.FindName("SearchBox");
+            var dropdownButton = (Button)window.FindName("FolderFilterButton");
+            var dropdownText = (TextBlock)window.FindName("FolderFilterButtonText");
+            var headerPanel = (StackPanel)window.FindName("FolderFilterHeaderPanel");
+            var foldersPanel = (StackPanel)window.FindName("FolderFilterFoldersPanel");
+            var footerPanel = (StackPanel)window.FindName("FolderFilterFooterPanel");
+            var foldersScroll = (ScrollViewer)window.FindName("FolderFilterFoldersScroll");
+            var popupHost = (FrameworkElement)window.FindName("FolderFilterPopupHost");
+            var popupSurface = (Border)window.FindName("FolderFilterPopupSurface");
+            ClipItem[] Visible() => list.Items.Cast<ClipItem>().ToArray();
+            void ClickType(string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            IEnumerable<Button> PopupButtons() => headerPanel.Children.OfType<Button>()
+                .Concat(foldersPanel.Children.OfType<Button>())
+                .Concat(footerPanel.Children.OfType<Button>());
+            void ClickPopupOption(string optionName)
+            {
+                window.RebuildFolderFilterPopup();
+                var btn = PopupButtons().Single(b => System.Windows.Automation.AutomationProperties.GetName(b) == optionName);
+                btn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            void LayoutPopup()
+            {
+                popupHost.Measure(new Size(340, 640));
+                popupHost.Arrange(new Rect(popupHost.DesiredSize));
+                popupHost.UpdateLayout();
+            }
+
+            // Source folder labels in row subtitles.
+            check(clipText.SourceFolderLabel is null && !clipText.MetaLabel.Contains("Screenshots"),
+                "Ordinary clipboard records keep their clean subtitle with no folder label");
+            check(phoneImg.SourceFolderLabel == "Screenshots (Phone A (1))" && phoneImg.MetaLabel.Contains("Screenshots (Phone A (1))"),
+                "Phone screenshot row subtitle displays disambiguated folder label");
+            check(pcImg.SourceFolderLabel == "Screenshots (PC)" && camImg.SourceFolderLabel == "Camera" && dlFile.SourceFolderLabel == "Downloads",
+                "PC screenshot, camera photo, and nested watched-folder file resolve to their owner folders");
+
+            // Default dropdown state & Fluent 2 popup geometry / alignment checks.
+            check(dropdownButton.Visibility == Visibility.Visible && dropdownText.Text == "全部来源" && Visible().Length == 6,
+                "Dropdown capsule is visible and starts at All sources");
+            window.RebuildFolderFilterPopup();
+            LayoutPopup();
+            var optionRows = headerPanel.Children.OfType<Button>().Concat(foldersPanel.Children.OfType<Button>()).ToArray();
+            var labelLefts = optionRows.Select(btn =>
+            {
+                var title = ((Grid)btn.Content).Children.OfType<TextBlock>().First();
+                return title.TransformToAncestor(popupSurface).Transform(new Point(0, 0)).X;
+            }).ToArray();
+            var countRights = optionRows.Select(btn =>
+            {
+                var count = ((Grid)btn.Content).Children.OfType<TextBlock>().Last();
+                return count.TransformToAncestor(popupSurface).Transform(new Point(count.ActualWidth, 0)).X;
+            }).ToArray();
+            check(labelLefts.Length == 6 && labelLefts.Max() - labelLefts.Min() < 0.5,
+                $"All folder popup row labels align strictly on the same left column (spread={labelLefts.Max() - labelLefts.Min():0.##})");
+            check(optionRows.All(btn => ((Grid)btn.Content).Children[0] is Border { Width: 16, Height: 16 }),
+                "Every selectable popup row including All sources renders a consistent 16x16 checkbox box");
+            check(countRights.Length == 6 && countRights.Max() - countRights.Min() < 0.5,
+                $"All folder popup row counts right-align cleanly (spread={countRights.Max() - countRights.Min():0.##})");
+            var selectedRowBorder = optionRows[0].Template.FindName("RowSurface", optionRows[0]) as Border;
+            check(selectedRowBorder is not null && ReferenceEquals(selectedRowBorder.Background, Application.Current.FindResource("SelectedBrush")),
+                "Selected popup row uses SelectedBrush tint instead of opaque white SearchBrush");
+            check(foldersScroll.ComputedVerticalScrollBarVisibility == Visibility.Collapsed,
+                "Popup shows no unnecessary vertical scrollbar for 4 watched folders");
+            var manageBtn = footerPanel.Children.OfType<Button>().Single();
+            var manageRect = manageBtn.TransformToAncestor(popupSurface).TransformBounds(new Rect(new Point(), manageBtn.RenderSize));
+            check(manageRect.Height >= 33.5 && manageRect.Bottom <= popupSurface.ActualHeight - 3.0,
+                "Footer manage-folders menu row renders unclipped inside the popup surface");
+
+            // Render Light & Dark screenshots (default + multi-selected) for visual verification.
+            await SavePopupSnapshotAsync(window, popupHost, store, "Light", Path.Combine(directory, "folder-popup-light-all.png"));
+            await SavePopupSnapshotAsync(window, popupHost, store, "Dark", Path.Combine(directory, "folder-popup-dark-all.png"));
+
+            // Toggle two folders directly through the popup rows (multi-select).
+            ClickPopupOption("Screenshots (Phone A (1))"); await Idle();
+            check(Visible().Length == 1 && Visible()[0].Id == phoneImg.Id && dropdownText.Text == "Screenshots (Phone A (1))",
+                "Selecting one watched folder shows its label on the capsule and filters to its records");
+            ClickPopupOption("Camera"); await Idle();
+            check(Visible().Length == 2 && Visible().Any(i => i.Id == phoneImg.Id) && Visible().Any(i => i.Id == camImg.Id) && dropdownText.Text == "已选 2 项",
+                "Selecting a second watched folder combines both and summarizes count on the capsule");
+
+            await SavePopupSnapshotAsync(window, popupHost, store, "Light", Path.Combine(directory, "folder-popup-light-multi.png"));
+            await SavePopupSnapshotAsync(window, popupHost, store, "Dark", Path.Combine(directory, "folder-popup-dark-multi.png"));
+            store.Settings.Theme = "System"; ThemeManager.Apply(store.Settings);
+            await Task.Delay(250); await Idle();
+
+            // Composes with keyword search.
+            search.Text = "海边日落"; await window.PendingSearch; await Idle();
+            check(Visible().Length == 1 && Visible()[0].Id == camImg.Id,
+                $"Multi-select folder filter + keyword search use AND semantics (visible={string.Join(",", Visible().Select(i => i.Title))})");
+            search.Clear(); await window.PendingSearch; await Idle();
+
+            // Reset via "全部来源" option, then test folder + type sub-filters (All / Text / File / Image).
+            ClickPopupOption("全部来源"); await Idle();
+            check(Visible().Length == 6 && dropdownText.Text == "全部来源", "All sources option clears active folder selections");
+            ClickPopupOption("Downloads"); await Idle();
+            check(Visible().Length == 2, "Selecting Downloads shows both its file and image records");
+            ClickType("FilterFileButton"); await Idle();
+            check(Visible().Length == 1 && Visible()[0].Id == dlFile.Id, "Folder filter + File type filter intersect cleanly");
+            ClickType("FilterImageButton"); await Idle();
+            check(Visible().Length == 1 && Visible()[0].Id == dlImg.Id, "Folder filter + Image type filter intersect cleanly");
+            ClickType("FilterTextButton"); await Idle();
+            check(Visible().Length == 0 && ((TextBlock)window.FindName("EmptyTitle")).Text == "所选文件夹下没有此类型的记录",
+                "Folder + Text empty state clearly explains why no records match");
+            ClickType("FilterAllButton"); await Idle();
+
+            // ClipboardOnly scope.
+            ClickPopupOption("全部来源"); ClickPopupOption("仅剪贴板"); await Idle();
+            check(Visible().Length == 1 && Visible()[0].Id == clipText.Id && dropdownText.Text == "仅剪贴板",
+                "ClipboardOnly scope isolates ordinary clipboard records from watched folders");
+
+            // Persistence across restart + pruning when a watched folder is removed.
+            ClickPopupOption("Camera"); await Idle();
+            store.Flush();
+            var reloaded = new HistoryStore(folderData);
+            check(reloaded.Settings.HistoryFolderFilters.Count == 2
+                && reloaded.Settings.HistoryFolderFilters.Contains(HistoryFolderFilter.ClipboardOnly),
+                "Multi-select HistoryFolderFilters persist across restart");
+
+            window.ApplyFolderFilterSelection(new List<string> { phoneCam }); await Idle();
+            window.RemoveWatchedFolder(phoneCam); await Idle();
+            check(dropdownText.Text == "全部来源" && Visible().Length == 6 && store.Settings.HistoryFolderFilters.Count == 0,
+                "Removing the currently filtered watched folder prunes stale selection and restores All sources");
+        }
+        finally { window.Close(); }
+    }
+
+    private static async Task SavePopupSnapshotAsync(MainWindow window, FrameworkElement popupHost, HistoryStore store, string theme, string path)
+    {
+        store.Settings.Theme = theme;
+        ThemeManager.Apply(store.Settings);
+        // Let ThemeTransition surface cross-fade settle so snapshots reflect the target theme cleanly.
+        await Task.Delay(250);
+        await Application.Current.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        window.RebuildFolderFilterPopup();
+        popupHost.Measure(new Size(340, 640));
+        popupHost.Arrange(new Rect(popupHost.DesiredSize));
+        popupHost.UpdateLayout();
+
+        const double scale = 1.5;
+        int width = Math.Max(1, (int)Math.Ceiling((popupHost.ActualWidth + 16) * scale));
+        int height = Math.Max(1, (int)Math.Ceiling((popupHost.ActualHeight + 16) * scale));
+        var backdrop = new DrawingVisual();
+        using (var dc = backdrop.RenderOpen())
+        {
+            var bg = (Brush)Application.Current.FindResource("BackgroundBrush");
+            dc.DrawRectangle(bg, null, new Rect(0, 0, popupHost.ActualWidth + 16, popupHost.ActualHeight + 16));
+            dc.PushTransform(new TranslateTransform(8, 8));
+            dc.DrawRectangle(new VisualBrush(popupHost), null, new Rect(0, 0, popupHost.ActualWidth, popupHost.ActualHeight));
+            dc.Pop();
+        }
+        var bitmap = new RenderTargetBitmap(width, height, 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        bitmap.Render(backdrop);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var stream = File.Create(path);
+        encoder.Save(stream);
     }
 
     private static string StoreFilter(MainWindow window) => HistoryTypeFilter.Normalize(window.Store.Settings.HistoryTypeFilter);

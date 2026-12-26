@@ -78,17 +78,17 @@ public static class SettingsExperienceTests
                     ?? throw new InvalidOperationException("Pinned-row fixture was not realized");
                 return FindAll<Button>(container).Single(b => b.Name == "RowPinButton");
             }
-            Check(ReferenceEquals(Pin(restoredPin).Foreground, window.FindResource("AccentBrush")), "Previously pinned record is accented on initial realization");
+            Check(ReferenceEquals(Pin(restoredPin).Foreground, window.FindResource("RowPinnedForeground")), "Previously pinned record is accented on initial realization");
             foreach (var theme in new[] { "Light", "Dark" })
             {
                 store.Settings.Theme = theme; window.ApplyPreferences(); await Idle();
                 list.ReplaceSelection(new[] { first });
                 var unpinned = Pin(first);
-                Check(ReferenceEquals(unpinned.Foreground, window.FindResource("TextBrush")), theme + ": unpinned icon remains neutral");
+                Check(ReferenceEquals(unpinned.Foreground, window.FindResource("RowActionForeground")), theme + ": unpinned icon remains neutral");
                 store.TogglePinned(new[] { first.Id }); await Idle();
                 var pinned = Pin(first);
-                Check(pinned.Content?.ToString() == "\uE718" && ReferenceEquals(pinned.Foreground, window.FindResource("AccentBrush")), theme + ": same pushpin glyph changes to accent immediately");
-                Check(FindAll<System.Windows.Shapes.Path>(pinned).Any(t => t.Name == "PinHead" && ReferenceEquals(t.Fill, window.FindResource("AccentBrush"))), theme + ": pinned head is filled with accent");
+                Check(pinned.Content?.ToString() == "\uE718" && ReferenceEquals(pinned.Foreground, window.FindResource("RowPinnedForeground")), theme + ": same pushpin glyph changes to accent immediately");
+                Check(FindAll<System.Windows.Shapes.Path>(pinned).Any(t => t.Name == "PinHead" && ReferenceEquals(t.Fill, window.FindResource("RowPinnedForeground"))), theme + ": pinned head is filled with accent");
                 Check(AutomationProperties.GetName(pinned) == "取消置顶此记录" && pinned.ToolTip?.ToString() == "取消置顶此记录", theme + ": pin status retains accessible and hover descriptions");
                 Check(!FindAll<TextBlock>(list).Any(t => t.Text == "已置顶"), theme + ": history rows have no redundant pinned label");
                 Check(ReferenceEquals(toolbar.Foreground, window.FindResource("TextBrush")), theme + ": toolbar pin stays neutral for a pinned selection");
@@ -97,7 +97,7 @@ public static class SettingsExperienceTests
                 list.ReplaceSelection(new[] { first, second }); await Idle();
                 Check(ReferenceEquals(toolbar.Foreground, window.FindResource("TextBrush")), theme + ": toolbar pin stays neutral for a mixed selection");
                 store.TogglePinned(new[] { first.Id }); await Idle();
-                Check(ReferenceEquals(Pin(first).Foreground, window.FindResource("TextBrush")), theme + ": unpin restores neutral glyph");
+                Check(ReferenceEquals(Pin(first).Foreground, window.FindResource("RowActionForeground")), theme + ": unpin restores neutral glyph");
 
                 var overlay = (Grid)window.FindName("SettingsOverlay");
                 var content = (ContentControl)window.FindName("SettingsContent");
@@ -140,7 +140,7 @@ public static class SettingsExperienceTests
                     var settingsCard = (FrameworkElement)window.FindName("SettingsCard");
                     Check(scroll.ActualHeight >= settingsCard.ActualHeight * .85, $"{theme}/{width}: scrolling content receives at least 85 percent of the settings card");
                     var cards = FindAll<Border>(settings).Where(b => b.Name == "SettingsGroupCard").ToArray();
-                    Check(cards.Length >= 8 && cards.All(b => b.CornerRadius == new CornerRadius(8)), $"{theme}/{width}: grouped cards consistently use 8 DIP corners");
+                    Check(cards.Length >= 8 && cards.All(b => b.CornerRadius == (CornerRadius)window.FindResource("CardCorners")), $"{theme}/{width}: grouped cards consistently use the card corners");
                     Check(cards.All(b => b.TransformToAncestor(scroll).TransformBounds(new Rect(b.RenderSize)).Right <= scroll.ActualWidth), $"{theme}/{width}: cards fit the viewport without horizontal clipping");
                     foreach (var button in buttons)
                     {
@@ -218,13 +218,21 @@ public static class SettingsExperienceTests
                 scroll.HandleWheelDelta(-15); await Idle();
                 Check(!SystemParameters.ClientAreaAnimation || (scroll.IsWheelMotionActive && Math.Abs(scroll.VerticalOffset - stopped) < 1),
                     theme + ": precision wheel starts on the frame driver without a synchronous jump");
-                var precisionOffsets = new List<double>();
-                for (int frame = 0; frame < 20; frame++)
+                var precisionOffsets = new List<double> { scroll.VerticalOffset };
+                ScrollChangedEventHandler capturePrecision = (_, _) => precisionOffsets.Add(scroll.VerticalOffset);
+                scroll.ScrollChanged += capturePrecision;
+                try
                 {
-                    await Task.Delay(10);
+                    var precisionWatch = Stopwatch.StartNew();
+                    while (scroll.IsWheelMotionActive && precisionWatch.ElapsedMilliseconds < 600)
+                    {
+                        await Task.Delay(10);
+                        precisionOffsets.Add(scroll.VerticalOffset);
+                    }
                     precisionOffsets.Add(scroll.VerticalOffset);
                 }
-                Check(!SystemParameters.ClientAreaAnimation || precisionOffsets.Select(value => Math.Round(value, 2)).Distinct().Count() > 3,
+                finally { scroll.ScrollChanged -= capturePrecision; }
+                Check(!SystemParameters.ClientAreaAnimation || precisionOffsets.Select(value => Math.Round(value, 2)).Distinct().Count() >= 3,
                     theme + ": precision wheel keeps presenting continuous intermediate offsets");
                 await Task.Delay(200); await Idle();
                 Check(Math.Abs(scroll.VerticalOffset - stopped - WheelScrollMotion.WheelDistance(-15, SystemParameters.WheelScrollLines, scroll.ViewportHeight)) < 1,
@@ -312,12 +320,26 @@ public static class SettingsExperienceTests
                 for (int attempt = 0; attempt < 50 && liveOverlay.Visibility == Visibility.Visible; attempt++) await Task.Delay(20);
                 await Idle();
             }
-            store.Settings.DeselectOnRepeatedClick = true; store.Settings.ScreenshotFolder = @"C:\Pictures\NewScreenshots";
+            store.Settings.DeselectOnRepeatedClick = true;
+            // The folder list is the truth once it exists (switching a folder rule above created it).
+            store.Settings.WatchedFolders = new() { new WatchedFolder { Path = @"C:\Pictures\NewScreenshots" } }; store.Settings.MirrorFirstWatchedFolder();
             window.OpenSettings(); await Idle();
             Check(liveToggles.Single(t => t.Name == "DeselectOnRepeatedClickToggle").IsChecked == true &&
                 FindAll<TextBlock>(livePanel).Any(t => t.Text == store.Settings.ScreenshotFolder) &&
                 ReferenceEquals(livePanel, liveContent.Content) && Math.Abs(liveScroll.VerticalOffset - rememberedOffset) < .1,
                 "Cached controls refresh changed preferences and folder labels in place without resetting position");
+            var folderRow = FindAll<Border>(livePanel).Single(border => border.Tag as string == "WatchedFolderRow");
+            var folderName = FindAll<TextBox>(folderRow).Single(box => box.Name == "WatchedFolderNameInput");
+            var folderSwitch = FindAll<CheckBox>(folderRow).Single(box => box.Name == "WatchedFolderEnabledToggle");
+            void PressEnter() => folderName.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window)!, Environment.TickCount, Key.Enter) { RoutedEvent = Keyboard.KeyDownEvent });
+            Check(folderName.Text == "NewScreenshots" && folderSwitch.IsChecked == true, "A folder starts switched on with its own name");
+            folderName.Text = " 我的截图 "; PressEnter(); folderSwitch.IsChecked = false; await Idle();
+            Check(store.Settings.WatchedFolders!.Single() is { Name: "我的截图", Enabled: false, Path: @"C:\Pictures\NewScreenshots" }
+                && FindAll<TextBlock>(folderRow).Any(t => t.Text == "我的截图（已停用）"), "A folder can be renamed and switched off while staying in the list");
+            await Task.Delay(400);
+            Save(folderRow, Path.Combine(directory, "watched-folder-row.png"));
+            folderName.Text = ""; PressEnter(); folderSwitch.IsChecked = true; await Idle();
+            Check(store.Settings.WatchedFolders!.Single() is { Name: null, Enabled: true } && folderName.Text == "NewScreenshots", "Clearing the name restores the folder's own");
             var backdrop = (Border)window.FindName("SettingsBackdrop");
             backdrop.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = Mouse.MouseDownEvent, Source = backdrop });

@@ -53,7 +53,10 @@ public partial class MainWindow
     private void KeepFocusInsideSettings(KeyboardFocusChangedEventArgs e)
     {
         if (e.NewFocus is UIElement inside && IsWithin(inside, SettingsContent))
-        { lastSettingsFocus = inside; return; }
+        {
+            if ((inside as FrameworkElement)?.Tag as string != "ShortcutRecorder") lastSettingsFocus = inside;
+            return;
+        }
         if (SettingsOverlay.Visibility != Visibility.Visible || redirectingSettingsFocus) return;
         // Only repair focus in this window's background. Separate ComboBox/menu
         // popup trees keep their normal keyboard interaction and focus ownership.

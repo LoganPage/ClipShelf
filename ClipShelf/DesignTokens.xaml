@@ -1,0 +1,64 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:system="clr-namespace:System;assembly=mscorlib">
+ <!-- 4px spatial grid tokens (reference scale for new and migrated UI). -->
+ <system:Double x:Key="SpaceXS">4</system:Double>
+ <system:Double x:Key="SpaceSM">8</system:Double>
+ <system:Double x:Key="SpaceMD">12</system:Double>
+ <system:Double x:Key="SpaceLG">16</system:Double>
+ <system:Double x:Key="SpaceXL">24</system:Double>
+
+ <!-- Standard control height scale. -->
+ <system:Double x:Key="ControlHeightCompact">24</system:Double>
+ <system:Double x:Key="ControlHeightStandard">32</system:Double>
+ <system:Double x:Key="ControlHeightTall">36</system:Double>
+
+ <!-- Converged Fluent typography scale. -->
+ <system:Double x:Key="FontSizeBadge">11</system:Double>
+ <system:Double x:Key="FontSizeCaption">12</system:Double>
+ <system:Double x:Key="FontSizeBody">13</system:Double>
+ <system:Double x:Key="FontSizeBodyStrong">14</system:Double>
+ <system:Double x:Key="FontSizeSubtitle">16</system:Double>
+ <system:Double x:Key="FontSizeTitle">18</system:Double>
+
+ <!-- Live-swappable MainWindow layout profile tokens.
+      Defaults match the shipped layout pixel-for-pixel so default startup has zero visual regression.
+      ThemeManager swaps these at runtime when switching profiles in LabWindow. -->
+ <Thickness x:Key="PageHeaderMargin">16,4,16,0</Thickness>
+ <Thickness x:Key="SearchRowMargin">0,8,0,0</Thickness>
+ <Thickness x:Key="SearchInnerPadding">14,0,10,0</Thickness>
+ <Thickness x:Key="FilterRowMargin">0,10,0,0</Thickness>
+ <Thickness x:Key="HistoryHostMargin">16,10,4,8</Thickness>
+ <Thickness x:Key="RowActionMargin">0,0,2,0</Thickness>
+ <GridLength x:Key="RowTileColumnWidth">54</GridLength>
+ <system:Double x:Key="HistoryRowHeight">74</system:Double>
+ <system:Double x:Key="HistoryRowTitleFontSize">14</system:Double>
+ <system:Double x:Key="HistoryRowMetaFontSize">11.5</system:Double>
+ <system:Double x:Key="SearchInputFontSize">13.5</system:Double>
+ <system:Double x:Key="FilterButtonFontSize">12.5</system:Double>
+ <system:Double x:Key="BrandTitleFontSize">14.5</system:Double>
+ <system:Double x:Key="HeaderVersionFontSize">11.5</system:Double>
+
+ <!-- Live-swappable App & FluentMenus control tokens (Phase 2). -->
+ <Thickness x:Key="ToolTipPadding">10,7</Thickness>
+ <Thickness x:Key="SoftButtonPadding">12,7</Thickness>
+ <Thickness x:Key="InputPadding">8,5</Thickness>
+ <system:Double x:Key="ComboMinHeight">29</system:Double>
+ <system:Double x:Key="MenuItemMinHeight">34</system:Double>
+ <Thickness x:Key="MenuItemPadding">10,6</Thickness>
+ <Thickness x:Key="MenuSeparatorMargin">8,5</Thickness>
+ <Thickness x:Key="ToastMargin">18</Thickness>
+ <Thickness x:Key="ToastPadding">16,10</Thickness>
+ <Thickness x:Key="EmptyDetailMargin">0,7,0,0</Thickness>
+
+ <!-- Live-swappable SettingsPanel form grid & MaxWidth tokens (Phase 3). -->
+ <system:Double x:Key="SettingsContentMaxWidth">Infinity</system:Double>
+ <Thickness x:Key="SettingsHeaderMargin">16,12,16,10</Thickness>
+ <Thickness x:Key="SettingsBodyMargin">16,4,16,20</Thickness>
+ <Thickness x:Key="SettingsSectionMargin">0,20,0,0</Thickness>
+ <Thickness x:Key="SettingsCardPadding">18,14,18,14</Thickness>
+ <Thickness x:Key="SettingsCardMargin">0,0,0,4</Thickness>
+ <Thickness x:Key="SettingsRowMargin">0,5,0,5</Thickness>
+ <system:Double x:Key="SettingsLabelFontSize">13.5</system:Double>
+ <system:Double x:Key="SettingsControlColumnWidth">165</system:Double>
+</ResourceDictionary>

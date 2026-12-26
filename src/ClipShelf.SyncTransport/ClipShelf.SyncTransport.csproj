@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../tools/SyncProtocolContract/ProtocolMessages.cs" Link="Protocol/ProtocolMessages.cs" />
+    <Compile Include="../../tools/SyncProtocolContract/ProtocolContract.cs" Link="Protocol/ProtocolContract.cs" />
+    <Compile Include="../../tools/SyncProtocolContract/SequenceState.cs" Link="Protocol/SequenceState.cs" />
+    <InternalsVisibleTo Include="SyncTransport.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Makaretu.Dns" Version="2.0.1" />
+  </ItemGroup>
+</Project>

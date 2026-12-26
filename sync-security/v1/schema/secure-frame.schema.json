@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://clipshelf.dev/schema/sync-security/v1/secure-frame.schema.json",
+  "allOf": [
+    { "$ref": "envelope.schema.json#/$defs/base" },
+    { "type": "object", "properties": {
+      "securityProtocolVersion": { "const": 1 }, "messageType": { "const": "secureFrame" }, "messageId": { "$ref": "envelope.schema.json#/$defs/uuidV4" }, "sentAtUtc": { "type": "string" },
+      "body": { "type": "object", "required": ["syncProtocolVersion", "innerMessageType", "sessionId", "direction", "counter", "ciphertext", "tag"], "properties": {
+        "syncProtocolVersion": { "const": 1 }, "innerMessageType": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[A-Za-z0-9_-]+$" }, "sessionId": { "$ref": "envelope.schema.json#/$defs/base64url16" }, "direction": { "enum": ["initiatorToResponder", "responderToInitiator"] }, "counter": { "type": "string", "pattern": "^[1-9][0-9]{0,19}$", "minLength": 1, "maxLength": 20 }, "ciphertext": { "type": "string", "pattern": "^[A-Za-z0-9_-]*$" }, "tag": { "type": "string", "minLength": 22, "maxLength": 22, "pattern": "^[A-Za-z0-9_-]{22}$" }
+      }, "additionalProperties": false }
+    }, "unevaluatedProperties": false }
+  ]
+}

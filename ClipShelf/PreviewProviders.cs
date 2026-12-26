@@ -29,8 +29,14 @@ internal static class PreviewProviderRegistry
 {
     internal const string Version = "native-2";
     internal static IPreviewProvider Create(string path, PreviewCacheService cache) => PreviewFormatRegistry.Get(path) switch {
-        PreviewFormat.Pdf => new PdfPreviewProvider(), PreviewFormat.Word => new DocxPreviewProvider(cache),
-        PreviewFormat.PowerPoint => new PptxPreviewProvider(cache), _ => throw new PreviewException("Unsupported", "当前格式暂不支持快速预览，可使用默认应用打开。") };
+        PreviewFormat.Pdf => new PdfPreviewProvider(),
+        PreviewFormat.Word => Path.GetExtension(path).Equals(".doc", StringComparison.OrdinalIgnoreCase)
+            ? new DocPreviewProvider(cache)
+            : new DocxPreviewProvider(cache),
+        PreviewFormat.PowerPoint => Path.GetExtension(path).Equals(".ppt", StringComparison.OrdinalIgnoreCase)
+            ? new PptPreviewProvider(cache)
+            : new PptxPreviewProvider(cache),
+        _ => throw new PreviewException("Unsupported", "当前格式暂不支持快速预览，可使用默认应用打开。") };
 }
 internal static class PreviewMetrics
 {
@@ -65,11 +71,14 @@ internal sealed class PdfPreviewProvider : IPreviewProvider
         using var timing = PreviewMetrics.Measure("pdf-draw"); token.ThrowIfCancellationRequested();
         index = Math.Clamp(index, 0, (int)pdf!.PageCount - 1);
         using var page = pdf.GetPage((uint)index); double ratio = page.Size.Height / Math.Max(1, page.Size.Width);
+        if (RuntimeFeatureSwitches.PanelLayout && ratio > 1) width = (int)Math.Ceiling(width * .7); // An upright page is shown no wider than the reading width; more would only be drawn to be shrunk.
         int w = Math.Max(1, (int)Math.Min(Math.Clamp(width, 240, 4096), Math.Min(5600 / Math.Max(.01, ratio), Math.Sqrt(14_000_000 / Math.Max(.01, ratio)))));
         using var output = new InMemoryRandomAccessStream();
-        try { await page.RenderToStreamAsync(output, new PdfPageRenderOptions { DestinationWidth = (uint)w, DestinationHeight = (uint)Math.Max(1, w * ratio) }).AsTask(token); }
+        try { using var drawing = PreviewMetrics.Measure("pdf-raster"); await page.RenderToStreamAsync(output, new PdfPageRenderOptions { BitmapEncoderId = Windows.Graphics.Imaging.BitmapEncoder.BmpEncoderId,  DestinationWidth = (uint)w, DestinationHeight = (uint)Math.Max(1, w * ratio) }).AsTask(token); }
         catch (OperationCanceledException) { throw; } catch { throw new PreviewException("PdfRenderFailed", "PDF 当前页无法渲染，请重试或使用默认应用打开。"); }
-        using var input = output.AsStreamForRead(); var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.StreamSource = input; image.EndInit(); image.Freeze();
+        // Taken over in one piece; read bit by bit it took longer than drawing the page.
+        var held = new Windows.Storage.Streams.Buffer((uint)output.Size); output.Seek(0); await output.ReadAsync(held, held.Capacity, InputStreamOptions.None).AsTask(token);
+        using var input = new MemoryStream(System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions.ToArray(held)); var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad; image.StreamSource = input; image.EndInit(); image.Freeze();
         token.ThrowIfCancellationRequested(); return new(identity.Id, index, version, image, image.PixelWidth, image.PixelHeight, quality, false, Array.Empty<string>());
     }, token);
     public Task CloseAsync() { pdf = null; stream?.Dispose(); stream = null; file?.Dispose(); file = null; return Task.CompletedTask; }

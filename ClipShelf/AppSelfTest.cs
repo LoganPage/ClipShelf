@@ -36,8 +36,10 @@ public static class AppSelfTest
         Window? otherWindow = null;
         WindowsIntegration? integration = null;
         WindowsIntegration? otherIntegration = null;
+        HotKeyTestBridge? hotKeyBridge = null;
         try
         {
+            hotKeyBridge = HotKeyTestBridge.AttachFromArguments();
             checks.AddRange(StorageTests.Run(testDirectory));
             checks.AddRange(await StorageTests.RunDeferredAsync(testDirectory));
             await CheckFrozenDecodedFrameEncodingAsync(checks);
@@ -164,6 +166,122 @@ public static class AppSelfTest
             await Task.Delay(900);
             Check(store.Items.All(item => item.SourcePath != ignoredScreenshot), "Paused screenshot watcher stops importing files", checks);
 
+            // Several watched folders with their own rules (Mac 2.0.0 parity).
+            string downloads = Path.Combine(testDirectory, "Downloads"), nested = Path.Combine(downloads, "nested");
+            string shotsOnly = Path.Combine(testDirectory, "Shots"), missing = Path.Combine(testDirectory, "missing-folder");
+            Directory.CreateDirectory(nested); Directory.CreateDirectory(shotsOnly);
+            store.Settings.WatchedFolders = new List<WatchedFolder>
+            {
+                new() { Path = downloads, Content = WatchedFolder.Files, CopyToClipboard = false, IncludeSubfolders = true },
+                new() { Path = shotsOnly, Content = WatchedFolder.Screenshots, CopyToClipboard = false },
+                new() { Path = missing, Content = WatchedFolder.Images }
+            };
+            store.Settings.WatchScreenshots = true;
+            integration.ApplySettings();
+            Check(integration.FolderWatchersForTest.Count == 2 && integration.FolderProblem(missing)?.Contains("找不到") == true
+                && integration.FolderProblem(downloads) is null, "Each existing folder is watched and a missing one reports why", checks);
+            uint sequenceBeforeFiles = NativeMethods.GetClipboardSequenceNumber();
+            string report = Path.Combine(downloads, "report.pdf");
+            File.WriteAllBytes(report, Enumerable.Range(0, 200_000).Select(i => (byte)(i * 7)).ToArray());
+            await WaitFor(() => store.Items.Any(item => item.Kind == ClipKind.File && item.FilePaths.SequenceEqual([report])), "Watched file import", 6000);
+            var reportItem = store.Items.Single(item => item.FilePaths.SequenceEqual([report]));
+            Check(reportItem.FileFingerprint?.StartsWith("200000-") == true && NativeMethods.GetClipboardSequenceNumber() == sequenceBeforeFiles,
+                "Any-file folder records a fingerprinted file without touching the clipboard when copying is off", checks);
+            string again = Path.Combine(downloads, "report (1).pdf");
+            File.Copy(report, again);
+            await WaitFor(() => store.Items.Any(item => item.FilePaths.SequenceEqual([again])), "Re-downloaded file import", 6000);
+            Check(store.Items.Count(item => item.FileFingerprint == reportItem.FileFingerprint) == 1 && store.Items.Single(item => item.FileFingerprint == reportItem.FileFingerprint).Id == reportItem.Id,
+                "The same file downloaded again replaces its record instead of being kept twice", checks);
+            string partial = Path.Combine(downloads, "movie.crdownload"), inner = Path.Combine(nested, "inner.txt");
+            File.WriteAllText(partial, "still downloading"); File.WriteAllText(inner, "nested file");
+            await WaitFor(() => store.Items.Any(item => item.FilePaths.SequenceEqual([inner])), "Subfolder file import", 6000);
+            Check(store.Items.All(item => !item.FilePaths.Contains(partial)), "Unfinished downloads are skipped and subfolder files are taken", checks);
+            string plainImage = Path.Combine(shotsOnly, "holiday.png"), shotImage = Path.Combine(shotsOnly, "屏幕截图 2026-11-20 101010.png");
+            SavePng(TestBitmap(3, 3, 40), plainImage); SavePng(TestBitmap(3, 4, 41), shotImage);
+            await WaitFor(() => store.Items.Any(item => item.SourcePath == shotImage), "Screenshot-named image import", 6000);
+            await Task.Delay(600);
+            Check(store.Items.All(item => item.SourcePath != plainImage) && NativeMethods.GetClipboardSequenceNumber() == sequenceBeforeFiles,
+                "A screenshots-only folder ignores other images and leaves the clipboard alone when copying is off", checks);
+            Check(!integration.IsFolderPollTimerEnabledForTest, "Optional folder polling stays disabled when no folder opts in", checks);
+
+            // A folder can be switched off without losing it; a watched parent must not take its files meanwhile.
+            store.Settings.WatchedFolders = new List<WatchedFolder>
+            {
+                new() { Path = downloads, Content = WatchedFolder.Files, IncludeSubfolders = true },
+                new() { Path = nested, Name = "嵌套", Content = WatchedFolder.Files, Enabled = false }
+            };
+            integration.ApplySettings();
+            string whileOff = Path.Combine(nested, "while-off.txt"), beside = Path.Combine(downloads, "beside.txt"), afterOn = Path.Combine(nested, "after-on.txt");
+            File.WriteAllText(whileOff, "arrived while off"); File.WriteAllText(beside, "parent still watched");
+            await WaitFor(() => store.Items.Any(item => item.FilePaths.Contains(beside)), "Parent folder import", 6000);
+            await Task.Delay(900);
+            Check(integration.FolderWatchersForTest.Count == 1 && store.Items.All(item => !item.FilePaths.Contains(whileOff)), "A switched-off folder takes nothing in, not even through its watched parent", checks);
+            store.Settings.WatchedFolders[1].Enabled = true; integration.ApplySettings();
+            File.WriteAllText(afterOn, "arrived after switching on");
+            await WaitFor(() => store.Items.Any(item => item.FilePaths.Contains(afterOn)), "Re-enabled folder import", 6000);
+            Check(store.Items.All(item => !item.FilePaths.Contains(whileOff)), "Switching a folder back on takes only files that arrive afterwards", checks);
+            var oldRule = JsonSerializer.Deserialize<WatchedFolder>("{\"Path\":\"C:\\\\Old\"}")!;
+            var savedRule = JsonSerializer.Deserialize<WatchedFolder>(JsonSerializer.Serialize(new WatchedFolder { Path = nested, Name = "嵌套", Enabled = false }.Clone()))!;
+            Check(oldRule is { Enabled: true, Name: null } && savedRule is { Enabled: false, Name: "嵌套" }, "Folder rules from earlier versions stay on; name and switch survive saving", checks);
+
+            // iPhone photos: HEIC becomes an image, HEIC that Windows cannot decode becomes a file, JPEGs are stored upright.
+            string iphone = Path.Combine(testDirectory, "iPhone"); Directory.CreateDirectory(iphone);
+            store.Settings.WatchedFolders = new List<WatchedFolder> { new() { Path = iphone, Content = WatchedFolder.Images, CopyToClipboard = false, IncludeSubfolders = true } };
+            integration.ApplySettings();
+            string photo = Path.Combine(iphone, "IMG_0001.HEIC"), hdr = Path.Combine(iphone, "IMG_0002.HEIC"), sideways = Path.Combine(iphone, "IMG_0003.JPG");
+            File.WriteAllBytes(photo, await HeicAsync(128, 64));
+            File.WriteAllBytes(hdr, [0, 0, 0, 24, .. "ftypheix"u8, 0, 0, 0, 0, .. "mif1heix"u8, 1, 2, 3, 4]);
+            var tag = new BitmapMetadata("jpg"); tag.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
+            var jpeg = new JpegBitmapEncoder(); jpeg.Frames.Add(BitmapFrame.Create(TestBitmap(40, 20, 90), null, tag, null));
+            using (var stream = File.Create(sideways)) jpeg.Save(stream);
+            await WaitFor(() => new[] { photo, hdr, sideways }.All(path => store.Items.Any(item => item.SourcePath == path)), "iPhone photo import", 15000);
+            (int Width, int Height) Stored(string path) { var image = NativeClipboard.DecodeImage(File.ReadAllBytes(store.Items.Single(item => item.SourcePath == path).ImagePath!)); return (image.PixelWidth, image.PixelHeight); }
+            Check(store.Items.Single(item => item.SourcePath == photo).Kind == ClipKind.Image && Stored(photo) == (128, 64), "A HEIC photo is imported as an image", checks);
+            Check(store.Items.Single(item => item.SourcePath == hdr) is { Kind: ClipKind.File } kept && kept.FilePaths.SequenceEqual([hdr]), "HEIC that Windows cannot decode is kept as a file", checks);
+            Check(Stored(sideways) == (20, 40), "A rotated camera JPEG is stored upright", checks);
+
+            // Optional metadata polling for virtual/cloud folders (e.g. CrossDevice) where FileSystemWatcher raises no events.
+            string polledFolder = Path.Combine(testDirectory, "PolledCloud");
+            string polledHidden = Path.Combine(polledFolder, ".hidden");
+            Directory.CreateDirectory(polledHidden);
+            string preExistingPolled = Path.Combine(polledFolder, "already-there.png");
+            SavePng(TestBitmap(4, 4, 52), preExistingPolled);
+            store.Settings.WatchedFolders = new List<WatchedFolder>
+            {
+                new() { Path = polledFolder, Content = WatchedFolder.Images, CopyToClipboard = false, IncludeSubfolders = true, PollForChanges = true }
+            };
+            store.Settings.WatchScreenshots = true;
+            integration.ApplySettings();
+            Check(integration.IsFolderPollTimerEnabledForTest, "Opting a watched folder into polling enables the fallback poll timer", checks);
+            await integration.PollWatchedFoldersOnceForTestAsync();
+            await Task.Delay(300);
+            Check(store.Items.All(item => item.SourcePath != preExistingPolled), "Polled watched folder ignores pre-existing files during baseline capture", checks);
+            // Suppress native FileSystemWatcher events to simulate cloud placeholder creation (e.g. Windows CrossDevice).
+            integration.FolderWatchersForTest.Single().EnableRaisingEvents = false;
+            string polledArrival = Path.Combine(polledFolder, "Screenshot_polled.png");
+            string hiddenArrival = Path.Combine(polledHidden, "ignored.png");
+            SavePng(TestBitmap(7, 5, 64), polledArrival);
+            SavePng(TestBitmap(4, 4, 65), hiddenArrival);
+            // Let the real 350 ms poll timer discover the arrival without manually triggering a scan.
+            await WaitFor(() => store.Items.Any(item => item.SourcePath == polledArrival), "Polled folder imports new image automatically without FileSystemWatcher events", 4000);
+            await Task.Delay(400);
+            Check(store.Items.All(item => item.SourcePath != hiddenArrival), "Polled folder skips files inside dot-prefixed hidden directories", checks);
+
+            // Nobody opted in, and Windows reports nothing: the program finds that out by itself.
+            string silent = Path.Combine(testDirectory, "Silent"); Directory.CreateDirectory(silent); string there = Path.Combine(silent, "there.png"); SavePng(TestBitmap(4, 4, 71), there); File.SetCreationTimeUtc(there, DateTime.UtcNow.AddDays(-1)); File.SetLastWriteTimeUtc(there, DateTime.UtcNow.AddDays(-1));
+            store.Settings.WatchedFolders = new List<WatchedFolder> { new() { Path = silent, Content = WatchedFolder.Images, CopyToClipboard = false } };
+            integration.ApplySettings(); await integration.CheckDoubtfulFoldersForTestAsync(); Check(!integration.IsFolderPollTimerEnabledForTest, "An ordinary folder is not looked through all the time", checks);
+            integration.FolderWatchersForTest.Single().EnableRaisingEvents = false; File.Move(there, Path.Combine(silent, "renamed.png")); string unheard = Path.Combine(silent, "unheard.png"); SavePng(TestBitmap(6, 5, 72), unheard); await integration.CheckDoubtfulFoldersForTestAsync();
+            await WaitFor(() => store.Items.Any(item => item.SourcePath == unheard), "A file Windows never reported is taken in all the same", 4000);
+            await WaitFor(() => integration.IsFolderPollTimerEnabledForTest, "and the folder is looked through all the time from then on", 4000); Check(store.Items.All(item => item.SourcePath is null || !item.SourcePath.StartsWith(silent) || item.SourcePath == unheard), "An old file under a new name is not a new one", checks);
+            string heard = Path.Combine(testDirectory, "Heard"); Directory.CreateDirectory(heard); store.Settings.WatchedFolders = new List<WatchedFolder> { new() { Path = heard, Content = WatchedFolder.Images, CopyToClipboard = false } }; integration.ApplySettings(); await integration.CheckDoubtfulFoldersForTestAsync();
+            string told = Path.Combine(heard, "told.png"); SavePng(TestBitmap(6, 6, 73), told); await WaitFor(() => store.Items.Any(item => item.SourcePath == told), "A reported file is taken in", 4000); await integration.CheckDoubtfulFoldersForTestAsync(); await Task.Delay(1800); Check(!integration.IsFolderPollTimerEnabledForTest, "and its folder is left in peace", checks);
+
+            store.Settings.WatchedFolders = null; store.Settings.WatchScreenshots = false;
+            integration.ApplySettings();
+            Check(integration.FolderWatchersForTest.Count == 0 && !integration.IsFolderPollTimerEnabledForTest && integration.FolderProblem(missing) is null,
+                "Turning watching off stops every folder and the optional poll timer", checks);
+
             var otherStore = new HistoryStore(Path.Combine(testDirectory, "shortcut-conflict"));
             otherStore.Settings.HistoryEnabled = false;
             otherStore.Settings.WatchScreenshots = false;
@@ -192,6 +310,7 @@ public static class AppSelfTest
         {
             integration?.Dispose();
             otherIntegration?.Dispose();
+            hotKeyBridge?.Dispose();
             window?.Close();
             otherWindow?.Close();
             if (clipboardCaptured && clipboardChanged)
@@ -315,7 +434,7 @@ public static class AppSelfTest
             store.Settings.ScreenshotFolder = screenshotFolder + Path.DirectorySeparatorChar;
             store.Settings.WatchScreenshots = true;
             integration.ApplySettings();
-            var watcher = PrivateField<FileSystemWatcher>(integration, "_screenshotWatcher");
+            var watcher = integration.FolderWatchersForTest.Single();
             int watcherGeneration = PrivateField<int>(integration, "_watcherGeneration");
             int hotKeyId = PrivateField<int>(integration, "_hotKeyId");
             string screenshot = Path.Combine(screenshotFolder, "pending-during-preferences.png");
@@ -330,7 +449,7 @@ public static class AppSelfTest
                         ? Path.Combine(screenshotFolder, ".") + Path.DirectorySeparatorChar : screenshotFolder;
                     integration.ApplySettings();
                 }
-                Check(ReferenceEquals(watcher, PrivateField<FileSystemWatcher>(integration, "_screenshotWatcher")) &&
+                Check(integration.FolderWatchersForTest.Count == 1 && ReferenceEquals(watcher, integration.FolderWatchersForTest[0]) &&
                     watcherGeneration == PrivateField<int>(integration, "_watcherGeneration") &&
                     hotKeyId == PrivateField<int>(integration, "_hotKeyId"),
                     "Repeated equivalent ApplySettings retains the watcher, pending import generation, and global shortcut", checks);
@@ -452,6 +571,16 @@ public static class AppSelfTest
         var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, width * 4);
         image.Freeze();
         return image;
+    }
+
+    private static async Task<byte[]> HeicAsync(int width, int height)
+    {
+        using var output = new Windows.Storage.Streams.InMemoryRandomAccessStream();
+        var encoder = await Windows.Graphics.Imaging.BitmapEncoder.CreateAsync(Windows.Graphics.Imaging.BitmapEncoder.HeifEncoderId, output);
+        encoder.SetPixelData(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8, Windows.Graphics.Imaging.BitmapAlphaMode.Ignore, (uint)width, (uint)height, 96, 96, Enumerable.Repeat((byte)120, width * height * 4).ToArray());
+        await encoder.FlushAsync();
+        using var reader = output.AsStreamForRead(); reader.Position = 0;
+        using var bytes = new MemoryStream(); await reader.CopyToAsync(bytes); return bytes.ToArray();
     }
 
     private static void SavePng(BitmapSource image, string path)

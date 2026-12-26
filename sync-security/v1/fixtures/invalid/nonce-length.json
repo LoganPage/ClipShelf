@@ -1,0 +1,37 @@
+{
+  "fixtureVersion": 1,
+  "scenario": "nonce_length",
+  "setup": {},
+  "operations": [
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "pairingOffer",
+        "messageId": "00000000-0000-4000-8000-000000000001",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "pairingId": "ABEiM0RVZneImaq7zN3u_w",
+          "initiatorDeviceId": "10000000-0000-4000-8000-000000000001",
+          "role": "initiator",
+          "initiatorIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+          "initiatorEphemeralPublicKey": "BOUBXYID8sj42MnxnyS_1-gBZ5Rx_w3TKKs3kHQ2Hyof12wHt04bQtaDpadkHT2TG1KNU06iV0u0-Zcca6wXHzQ",
+          "initiatorNonce": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+          "expiresInSeconds": 120
+        }
+      }
+    }
+  ],
+  "expected": {
+    "accepted": false,
+    "errorCode": "invalid_length",
+    "finalState": "idle",
+    "pairingMaterialsCleared": true,
+    "sessionMaterialsCleared": true
+  },
+  "repair": {
+    "path": "/operations/0/message/body/initiatorNonce",
+    "value": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+  }
+}

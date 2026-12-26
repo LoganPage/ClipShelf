@@ -1,0 +1,101 @@
+{
+  "fixtureVersion": 1,
+  "scenario": "wrong_session",
+  "setup": {
+    "endpoint": {
+      "localRole": "responder",
+      "localDeviceId": "20000000-0000-4000-8000-000000000002",
+      "localIdentityAvailable": true,
+      "trustedPeer": {
+        "deviceId": "10000000-0000-4000-8000-000000000001",
+        "pinnedIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+        "revoked": false
+      }
+    }
+  },
+  "operations": [
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "sessionOffer",
+        "messageId": "00000000-0000-4000-8000-000000000006",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "sessionHandshakeId": "_-7dzLuqmYh3ZlVEMyIRAA",
+          "initiatorDeviceId": "10000000-0000-4000-8000-000000000001",
+          "responderDeviceId": "20000000-0000-4000-8000-000000000002",
+          "initiatorIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+          "initiatorEphemeralPublicKey": "BLrOdSMdbiWFL0W-RPNbPchBeokh7dW5BePBrMHqU5oKezpwFwReHJtoe3ggbjX2KcivfIyS5nhLwSAV8BiZPlE",
+          "initiatorNonce": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+          "initiatorSignature": "U4VpguZH2mwlHGUgIo0uoPYE-6iwFsxeKfezvZHJ6jBosonZOgY9hm8oeS6SRENM0FwVcb1tAIZlDqMYZvlUXw"
+        }
+      }
+    },
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "sessionResponse",
+        "messageId": "00000000-0000-4000-8000-000000000007",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "sessionHandshakeId": "_-7dzLuqmYh3ZlVEMyIRAA",
+          "initiatorDeviceId": "10000000-0000-4000-8000-000000000001",
+          "responderDeviceId": "20000000-0000-4000-8000-000000000002",
+          "initiatorIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+          "responderIdentityPublicKey": "BIXjRD7_8ukLPRbAm9U599aiSZtf42Vmzf8R9MuUYgFL6qXPa0K54ZaKb81VjpFt7Gw8bvp7VUpgygM8k5vV5M4",
+          "initiatorEphemeralPublicKey": "BLrOdSMdbiWFL0W-RPNbPchBeokh7dW5BePBrMHqU5oKezpwFwReHJtoe3ggbjX2KcivfIyS5nhLwSAV8BiZPlE",
+          "responderEphemeralPublicKey": "BGhisAd4N3mk9zTXW9QDFzQYB5uGK_skgpK1JlIT_lmKq84y9CAnT00n5HuQVKhdhi6YjOmc86IpfFRg1zC6SC8",
+          "initiatorNonce": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+          "responderNonce": "YGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn8",
+          "responderSignature": "PVvVEKdS1PzrxmepWIvX1bOhIcLqlqpjUd7rQIxpUZ4eXkqKgEgDBosVzuy5ibVxZ0-W49oJ6gVlbOIVTPQizA"
+        }
+      }
+    },
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "sessionFinalize",
+        "messageId": "00000000-0000-4000-8000-000000000008",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "sessionHandshakeId": "_-7dzLuqmYh3ZlVEMyIRAA",
+          "initiatorSignature": "al71HbOgXTzTSpqdZMaMXTjChvdOgXDHDQ4K9xskKQaAtLhEEzqqQ3zg3viszyMJ1_UdemWw8pkjgbPu47m88A"
+        }
+      }
+    },
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "secureFrame",
+        "messageId": "00000000-0000-4000-8000-000000000009",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "innerMessageType": "textEvent",
+          "sessionId": "f20oFnM7FkTmCgyqA1YHWw",
+          "direction": "initiatorToResponder",
+          "counter": "1",
+          "ciphertext": "pq6A6rkUoXbXTClYXBZBn2DKUe5PQcf0WrNICeyl7kxJLYMaNlKJRQgD",
+          "tag": "iEdi9Eo31aBnyAeqwz6cog"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "accepted": false,
+    "errorCode": "invalid_session",
+    "finalState": "established",
+    "pairingMaterialsCleared": true,
+    "sessionMaterialsCleared": false
+  },
+  "repair": {
+    "path": "/operations/3/message/body/sessionId",
+    "value": "f20oFnM7FkTmCgyqA1YHWg"
+  }
+}

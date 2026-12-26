@@ -13,7 +13,7 @@ internal sealed class DocxPaginationState
     internal DocBlock[] Blocks = Array.Empty<DocBlock>();
     internal bool Complete;
 }
-internal sealed class DocxPaginator(DocxDocumentModel model, DocxPaginationState state)
+internal sealed class DocxPaginator(IDocPaginationSource model, DocxPaginationState state)
 {
     internal static SceneRun[] Slice(SceneRun[] source, int start, int length = int.MaxValue) {
         var result = new List<SceneRun>();
@@ -32,7 +32,7 @@ internal sealed class DocxPaginator(DocxDocumentModel model, DocxPaginationState
             while (!finishedPage) {
                 token.ThrowIfCancellationRequested();
                 if (state.BlockIndex >= state.Blocks.Length) {
-                    if (state.BodyIndex >= model.Body.Length) { state.Complete = true; break; }
+                    if (state.BodyIndex >= model.BodyCount) { state.Complete = true; break; }
                     state.Blocks = model.Parse(state.BodyIndex++, token); state.BlockIndex = 0; continue;
                 }
                 switch (state.Blocks[state.BlockIndex]) {

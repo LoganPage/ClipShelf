@@ -72,10 +72,10 @@ public static class TrayInteractionTests
                 Check(!menu.HasDropShadow, $"{theme}: no legacy native menu shadow is requested");
                 var actions = menu.Items.OfType<MenuItem>().ToArray();
                 var separators = menu.Items.OfType<Separator>().ToArray();
-                Check(actions.Length == 5 && separators.Length == 2 && menu.Items.Count == 7,
-                    $"{theme}: menu contains exactly five actions and two separators");
+                Check(actions.Length == 6 && separators.Length == 2 && menu.Items.Count == 8,
+                    $"{theme}: menu contains exactly six actions and two separators");
                 Check(actions.Select(item => item.Header?.ToString()).SequenceEqual(new[]
-                    { "打开 ClipShelf", "暂停历史记录", "选择截图文件夹…", "设置", "退出" }),
+                    { "打开 ClipShelf", "暂停历史记录", "添加监听文件夹…", "设置", "清空全部历史…", "退出" }),
                     $"{theme}: tray exposes only concise application-level commands in the intended order");
                 Check(actions.All(item => !item.HasItems), $"{theme}: no history submenus are embedded in the tray");
                 Check(actions.All(item => item.Header is string label && !label.Contains('\n') && !label.Contains('\r')
@@ -93,11 +93,11 @@ public static class TrayInteractionTests
 
                 Layout(menu);
                 Check(menu.Template.FindName("MenuSurface", menu) is Border surface
-                    && surface.CornerRadius == new CornerRadius(8) && surface.BorderThickness == new Thickness(1),
-                    $"{theme}: menu surface has 8 DIP corners and one subtle outline");
+                    && surface.CornerRadius == (CornerRadius)window.FindResource("OverlayCorners") && surface.BorderThickness == new Thickness(1),
+                    $"{theme}: menu surface has the overlay corners and one subtle outline");
                 Check(actions.All(item => item.Template.FindName("MenuRow", item) is Border row
-                    && row.CornerRadius == new CornerRadius(4)),
-                    $"{theme}: action highlights have the shared 4 DIP corners");
+                    && row.CornerRadius == (CornerRadius)window.FindResource("ControlCorners")),
+                    $"{theme}: action highlights have the shared control corners");
                 Check(separators.All(item => FindAll<Border>(item).Any(border => border.CornerRadius == new CornerRadius(0))),
                     $"{theme}: divider edges stay square");
                 Check(actions.All(item => item.ActualHeight >= 34 && item.ActualHeight <= 44),

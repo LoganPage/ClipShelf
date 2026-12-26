@@ -10,7 +10,7 @@ internal sealed class PptxPreviewProvider(PreviewCacheService cache) : OoxmlPrev
 {
     private sealed record Metadata(string[] Slides, double Width, double Height);
     private Metadata metadata = null!;
-    public override bool CanPreview(string file) => PreviewFormatRegistry.Get(file) == PreviewFormat.PowerPoint;
+    public override bool CanPreview(string file) => System.IO.Path.GetExtension(file).Equals(".pptx", StringComparison.OrdinalIgnoreCase);
     private XDocument Xml(string part, CancellationToken token, bool optional = false) {
         string key = Identity.Id + ":xml:" + part; if (Cache.Model<XDocument>(key) is { } hit) return hit;
         var xml = Package.Xml(part, token, optional); Cache.Model(key, xml, Package.Length(part) * 4 + 256); return xml;

@@ -34,6 +34,7 @@ internal static class WindowPositionTests
             Check(WindowPositionPolicy.IsReachable(2300, -100, 680, synthetic), "Injected secondary monitor accepts a reachable title bar", checks);
             Check(!WindowPositionPolicy.IsReachable(7000, 0, 680, synthetic), "Removed-monitor coordinates fall back instead of restoring off-screen", checks);
             window.Close(); window = null;
+            await EdgeDockTests.RunAsync(directory, checks);
         }
         catch (Exception exception) { error = exception.GetType().Name + ": " + exception.Message; }
         finally { window?.Close(); }

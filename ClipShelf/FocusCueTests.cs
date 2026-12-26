@@ -140,7 +140,7 @@ public static class FocusCueTests
             Check(buttonOutline.Visibility == Visibility.Collapsed, "A mouse/programmatic-focused toolbar button has no spurious outline");
             FocusCuePolicy.RecordKey(window, Key.Tab, ModifierKeys.None); await Idle();
             Check(copyButton.IsKeyboardFocused && buttonOutline.Visibility == Visibility.Visible
-                && buttonOutline.BorderThickness == new Thickness(2) && buttonOutline.CornerRadius == new CornerRadius(4),
+                && buttonOutline.BorderThickness == new Thickness(2) && buttonOutline.CornerRadius == (CornerRadius)window.FindResource("ControlCorners"),
                 "Tab navigation still shows the normal four-sided focus outline on toolbar buttons");
             ((TextBox)window.FindName("SearchBox")).Focus(); await Idle();
             Check(buttonOutline.Visibility == Visibility.Collapsed && fifthMarker.Visibility == Visibility.Collapsed,

@@ -12,7 +12,7 @@ using System.Threading.Tasks;
 
 namespace ClipShelf;
 
-internal sealed record WindowsRelease(Version Version, string Tag, Uri Download, long Size, string Sha256);
+internal sealed record WindowsRelease(Version Version, string Tag, Uri Download, long Size, string Sha256, string Notes = "");
 internal sealed class WindowsUpdateService : IDisposable
 {
     internal static Version CurrentVersion => new(Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "0.0.0");
@@ -39,7 +39,7 @@ internal sealed class WindowsUpdateService : IDisposable
             if (!hash.StartsWith("sha256:", StringComparison.Ordinal) || hash.Length != 71 || !hash[7..].All(Uri.IsHexDigit)) continue;
             string expected = $"https://github.com/LoganPage/ClipShelf/releases/download/{tag}/{name}";
             if (!asset.TryGetProperty("browser_download_url", out var url) || url.GetString() != expected) continue;
-            return new(version, tag, new Uri(expected), length, hash[7..]);
+            return new(version, tag, new Uri(expected), length, hash[7..], release.TryGetProperty("body", out var body) && body.ValueKind == JsonValueKind.String ? body.GetString() ?? "" : "");
         }
         return null;
     }

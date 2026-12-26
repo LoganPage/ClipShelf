@@ -13,23 +13,42 @@ namespace ClipShelf;
 public static class ThemeManager
 {
     private static readonly BitmapSource?[] icons = new BitmapSource?[4];
-    public const string ClassicStyle = "Classic", ModernStyle = "Modern";
     public static bool IsDark { get; private set; }
-    // Independent from light/dark: always "Classic" or "Modern".
-    public static string VisualStyle { get; private set; } = ClassicStyle;
+    /// <summary>
+    /// The main window shows the system backdrop (see <see cref="WindowBackdrop"/>): its window,
+    /// card and control surfaces become translucent glass. Other windows keep opaque surfaces.
+    /// </summary>
+    internal static bool Translucent { get; set; }
     private static bool initialized;
     private static bool animate;
-    public static string NormalizeVisualStyle(string? value) =>
-        string.Equals(value, ModernStyle, StringComparison.OrdinalIgnoreCase) ? ModernStyle : ClassicStyle;
+    // Every write to the application dictionary walks all live element trees. A theme or
+    // style choice replaces dozens of entries, so Apply publishes them as one change; an
+    // Apply that alters nothing (most settings toggles) never opens a batch.
+    private static bool applying, batching;
+    internal static void Publish(string name, object value)
+    {
+        var resources = Application.Current.Resources;
+        if (applying && !batching) { resources.BeginInit(); batching = true; }
+        resources[name] = value;
+    }
     public static void Apply(AppSettings settings)
+    {
+        applying = true;
+        try { ApplyCore(settings); }
+        finally
+        {
+            applying = false;
+            if (batching) { batching = false; Application.Current.Resources.EndInit(); }
+        }
+    }
+    private static void ApplyCore(AppSettings settings)
     {
         settings.AppIcon = 2;
         using var reg = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        bool nextDark = settings.Theme == "Dark" || (settings.Theme == "System" && reg?.GetValue("AppsUseLightTheme") is int value && value == 0);
+        string theme = RuntimeFeatureSwitches.ThemeOverride ?? settings.Theme;
+        bool nextDark = theme == "Dark" || (theme == "System" && reg?.GetValue("AppsUseLightTheme") is int value && value == 0);
         animate = initialized && SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast;
         IsDark = nextDark;
-        VisualStyle = NormalizeVisualStyle(settings.VisualStyle);
-        bool modern = VisualStyle == ModernStyle;
         var colors = new Dictionary<string, (string light, string dark)> {
             ["ScrollThumbBrush"]=("#C4C7CC","#626872"),["ScrollThumbHoverBrush"]=("#858B94","#959DA9"),["ScrollThumbDragBrush"]=("#555D68","#CBD1D9"),
             ["BackgroundBrush"]=("#F6F7F9","#131519"),["SurfaceBrush"]=("#FFFFFF","#202329"),["SearchBrush"]=("#FFFFFF","#1B1D21"),["SettingsBrush"]=("#FFFFFF","#1E2127"),
@@ -37,66 +56,274 @@ public static class ThemeManager
             ["MenuSurfaceBrush"]=("#FAFAFA","#282828"),["MenuBorderBrush"]=("#D6D9E0","#383D47"),["MenuHoverBrush"]=("#EDEDED","#383838"),["MenuDividerBrush"]=("#D6D9E0","#383D47"),
             ["SettingsCanvasBrush"]=("#F3F3F3","#202020"),["SettingsCardBrush"]=("#FFFFFF","#2B2B2B"),["SettingsStrokeBrush"]=("#D6D9E0","#383D47"),["SettingsControlBrush"]=("#FFFFFF","#353535"),["SettingsHoverBrush"]=("#F4F4F4","#404040"),["SettingsSecondaryBrush"]=("#606060","#BFBFBF"),["ToggleOffBrush"]=("#EFEFEF","#303030"),["ToggleKnobBrush"]=("#606060","#D5D5D5"),["OnAccentBrush"]=("#FFFFFF","#18283A"),
             ["TextTileBrush"]=("#E6F2FA","#1F3842"),["TextTileForeground"]=("#1A526B","#7AD6E6"),["FileTileBrush"]=("#E8F5EB","#213D2E"),["FileTileForeground"]=("#1F6133","#73DBAB"),["ImageTileBrush"]=("#FAF0E0","#423324"),["ImageTileForeground"]=("#8F4D0A","#F5C26B"),
-            // Style tokens: Classic values reproduce the pre-style appearance exactly.
-            ["TitleBarBrush"]=("#00FFFFFF","#00FFFFFF"),["BrandStripBrush"]=("#00FFFFFF","#00FFFFFF"),["BrandTextBrush"]=("#242830","#EEF0F5"),["SectionTitleBrush"]=("#242830","#EEF0F5"),
-            ["FocusLightActiveBrush"]=("#32B96B","#32B96B"),["FocusLightInactiveBrush"]=("#92989F","#92989F"),["ScrimBrush"]=("#40000000","#40000000"),
+            ["BrandTextBrush"]=("#242830","#EEF0F5"),["SectionTitleBrush"]=("#242830","#EEF0F5"),
+            ["ScrimBrush"]=("#40000000","#40000000"),
             ["ToastBrush"]=("#242830","#EEF0F5"),["ToastTextBrush"]=("#FFFFFF","#202329"),["ToastBorderBrush"]=("#00FFFFFF","#00FFFFFF"),
             ["SearchFocusBorderBrush"]=("#D6D9E0","#383D47"),["FilterBarBrush"]=("#E9EBEF","#404552"),["FilterSelectionBrush"]=("#FFFFFF","#1B1D21"),["FilterSelectionBorderBrush"]=("#D6D9E0","#383D47"),["FilterSelectedTextBrush"]=("#2870DB","#82B9FF"),
-            ["ToolbarPillBrush"]=("#00FFFFFF","#00FFFFFF"),["RowHoverBrush"]=("#00FFFFFF","#00FFFFFF"),["RowSelectedBrush"]=("#E8EFF7","#283544"),["RowAccentBrush"]=("#2870DB","#82B9FF"),["RowFocusMarkerBrush"]=("#737985","#A4ABB7"),
+            ["RowHoverBrush"]=("#00FFFFFF","#00FFFFFF"),["RowSelectedBrush"]=("#E8EFF7","#283544"),
             ["SelectionBadgeBrush"]=("#E8EFF7","#283544"),["SelectionBadgeTextBrush"]=("#242830","#EEF0F5"),["EmptyIconBrush"]=("#737985","#A4ABB7"),["EmptyIconTileBrush"]=("#00FFFFFF","#00FFFFFF"),
-            ["PreviewCardBorderBrush"]=("#00FFFFFF","#00FFFFFF")
+            ["PreviewCardBorderBrush"]=("#00FFFFFF","#00FFFFFF"),
+            ["GlassShadowBrush"]=("#00000000","#00000000"),["GlassHighlightBrush"]=("#00FFFFFF","#00FFFFFF"),
+            ["RowCardBrush"]=("#00FFFFFF","#00FFFFFF"),["RowCardBorderBrush"]=("#00FFFFFF","#00FFFFFF")
         };
-        if (modern) foreach (var pair in ModernPalette) colors[pair.Key] = pair.Value;
+        foreach (var pair in FluentPalette) colors[pair.Key] = pair.Value;
+        if (RuntimeFeatureSwitches.PanelLayout)
+        {
+            // What only accompanies steps back: quieter words, and a scroll bar that waits for the pointer.
+            colors["MutedBrush"] = ("#6B6B6B", "#A6A6A6"); colors["ScrollThumbBrush"] = ("#CDD3DC", "#4E4E4E");
+            colors["TextTileBrush"] = ("#DCEBFF", "#1F3347"); colors["TextTileForeground"] = ("#006BDE", "#7CC4FA"); colors["FileTileBrush"] = ("#DDF5E3", "#1E3A28"); colors["FileTileForeground"] = ("#10931C", "#6CCB5F"); colors["ImageTileBrush"] = ("#FFEFD0", "#3F301E"); colors["ImageTileForeground"] = ("#C77700", "#FCE100");
+            // Plain greys and deep colours make a light window look dull: its greys are light with a breath of blue, its blue is a clear one.
+            colors["BackgroundBrush"] = ("#F3F5F9", "#202020"); colors["AccentBrush"] = colors["FilterSelectedTextBrush"] = colors["SearchFocusBorderBrush"] = colors["SelectionBadgeTextBrush"] = ("#006BDE", "#60CDFF");
+        }
+        colors["SearchSurfaceBrush"] = colors["SearchBrush"];
+        // Keep cards and capsules crisp solid Windows 11 Settings surfaces over Mica — never muddy translucent glass.
+        bool decorated = !SystemParameters.HighContrast;
         foreach (var pair in colors) Set(pair.Key, IsDark ? pair.Value.dark : pair.Value.light);
-        // Classic keeps the focus-only row marker bound to the shared muted brush instance.
-        if (!modern) Application.Current.Resources["RowFocusMarkerBrush"] = Application.Current.Resources["MutedBrush"];
-        // Selection colour is now a stable design token. Legacy settings remain readable,
-        // but no longer alter list, badge or settings-choice selection surfaces.
-        Set("SelectedBrush", modern ? (IsDark ? "#1D3A35" : "#DDF1EC") : (IsDark ? "#283544" : "#E8EFF7"));
-        ApplyGeometry(modern);
+        // Selection colour is a stable Windows 11 Fluent 2 design token.
+        // In the panel all that is chosen is this blue, as in the file manager; a record under the pointer is a paler one (PanelRowHoverBrush).
+        Set("SelectedBrush", RuntimeFeatureSwitches.PanelLayout ? IsDark ? "#1B456F" : "#CCE8FF" : IsDark ? "#263B52" : "#E5F1FB");
+        ApplyGeometry();
+        ApplyFluentBrushes(decorated);
+        // On: the full blue of a chosen record's number. Its pale ground made a switch look disabled.
+        var all = Application.Current.Resources;
+        SetResource("ToggleOnBrush", all["AccentBrush"]); SetResource("ToggleOnKnobBrush", all["OnAccentBrush"]);
+        SetResource("ToggleKnobLineBrush", Brushes.Transparent); SetResource("ToggleKnobLine", 0d);
         initialized = true;
     }
-    // Modern: ClipShelf teal on cool neutral surfaces. Every accent text pair stays above 4.5:1.
-    private static readonly Dictionary<string, (string light, string dark)> ModernPalette = new() {
-        ["ScrollThumbBrush"]=("#B9C6C3","#4B5B57"),["ScrollThumbHoverBrush"]=("#7C8D89","#7F928D"),["ScrollThumbDragBrush"]=("#4C5C58","#B3C4BF"),
-        ["BackgroundBrush"]=("#EEF2F1","#0E1413"),["SurfaceBrush"]=("#FFFFFF","#18201F"),["SearchBrush"]=("#FFFFFF","#131A19"),["SettingsBrush"]=("#FFFFFF","#172120"),
-        ["TextBrush"]=("#17211F","#E8F1EF"),["MutedBrush"]=("#5F6E6B","#9DB0AC"),["BorderBrush"]=("#D3DCDA","#2C3A38"),["ActionBrush"]=("#E3EAE8","#26312F"),["HoverBrush"]=("#D4E2DE","#34443F"),["AccentBrush"]=("#0E7C6B","#4FD1B5"),
-        ["MenuSurfaceBrush"]=("#FBFDFC","#1D2625"),["MenuBorderBrush"]=("#CBD6D3","#34423F"),["MenuHoverBrush"]=("#E3F1EE","#2B3A37"),["MenuDividerBrush"]=("#DDE5E3","#2F3D3A"),
-        ["SettingsCanvasBrush"]=("#EEF2F1","#121918"),["SettingsCardBrush"]=("#FFFFFF","#1C2625"),["SettingsStrokeBrush"]=("#D3DCDA","#2F3E3B"),["SettingsControlBrush"]=("#FFFFFF","#25302E"),["SettingsHoverBrush"]=("#EAF3F1","#2F3D3A"),["SettingsSecondaryBrush"]=("#55635F","#A9BAB6"),["ToggleOffBrush"]=("#E1E8E6","#2B3633"),["ToggleKnobBrush"]=("#55635F","#C5D3CF"),["OnAccentBrush"]=("#FFFFFF","#06241D"),
-        ["TextTileBrush"]=("#E1F1ED","#1B3B36"),["TextTileForeground"]=("#14594D","#7FE0CB"),["FileTileBrush"]=("#E6F0F7","#1B3040"),["FileTileForeground"]=("#1F4F73","#8CC4F0"),["ImageTileBrush"]=("#FBEFD9","#40321F"),["ImageTileForeground"]=("#8F4D0A","#F5C26B"),
-        ["TitleBarBrush"]=("#E6EDEB","#121A19"),["BrandStripBrush"]=("#0E7C6B","#4FD1B5"),["BrandTextBrush"]=("#0B6557","#6FE0C8"),["SectionTitleBrush"]=("#0B6557","#6FE0C8"),
-        ["ScrimBrush"]=("#4D000000","#8C000000"),
-        ["ToastBrush"]=("#17211F","#E8F1EF"),["ToastTextBrush"]=("#F4FAF8","#0E1413"),["ToastBorderBrush"]=("#2B3A37","#C5D3CF"),
-        ["SearchFocusBorderBrush"]=("#0E7C6B","#4FD1B5"),["FilterBarBrush"]=("#E3EAE8","#212B29"),["FilterSelectionBrush"]=("#DDF1EC","#1D3A35"),["FilterSelectionBorderBrush"]=("#0E7C6B","#4FD1B5"),["FilterSelectedTextBrush"]=("#0B6557","#6FE0C8"),
-        ["ToolbarPillBrush"]=("#E3EAE8","#212B29"),["RowHoverBrush"]=("#EDF5F3","#1E2928"),["RowSelectedBrush"]=("#D3EEE7","#1F433C"),["RowAccentBrush"]=("#0E7C6B","#4FD1B5"),["RowFocusMarkerBrush"]=("#0E7C6B","#4FD1B5"),
-        ["SelectionBadgeBrush"]=("#0E7C6B","#4FD1B5"),["SelectionBadgeTextBrush"]=("#FFFFFF","#06241D"),["EmptyIconBrush"]=("#0E7C6B","#4FD1B5"),["EmptyIconTileBrush"]=("#DDF1EC","#1D3A35"),
-        ["PreviewCardBorderBrush"]=("#D3DCDA","#2C3A38")
+    // Windows 11 Settings (WinUI 3 / Fluent Design 2) clean solid palette over native Mica:
+    // #F3F3F3 / #202020 canvas, crisp opaque #FFFFFF / #2B2B2B cards and capsules, 1px hairlines,
+    // and native Windows accent blue (#005FB8 Light / #60CDFF Dark). Zero translucent glass or sheen.
+    private static readonly Dictionary<string, (string light, string dark)> FluentPalette = new() {
+        ["ScrollThumbBrush"]=("#B8B8B8","#636363"),["ScrollThumbHoverBrush"]=("#8A8A8A","#949494"),["ScrollThumbDragBrush"]=("#606060","#C2C2C2"),
+        ["BackgroundBrush"]=("#F3F3F3","#202020"),["SurfaceBrush"]=("#FFFFFF","#2B2B2B"),["SearchBrush"]=("#FFFFFF","#2C2C2C"),["SettingsBrush"]=("#F9F9F9","#282828"),
+        ["TextBrush"]=("#1A1A1A","#FFFFFF"),["MutedBrush"]=("#5D5D5D","#B3B3B3"),["BorderBrush"]=("#E5E5E5","#363636"),["ActionBrush"]=("#EDEDED","#383838"),["HoverBrush"]=("#F0F0F0","#363636"),["AccentBrush"]=("#005FB8","#60CDFF"),
+        ["MenuSurfaceBrush"]=("#FCFCFC","#2C2C2C"),["MenuBorderBrush"]=("#E5E5E5","#363636"),["MenuHoverBrush"]=("#F0F0F0","#383838"),["MenuDividerBrush"]=("#E5E5E5","#363636"),
+        ["SettingsCanvasBrush"]=("#F3F3F3","#202020"),["SettingsCardBrush"]=("#FFFFFF","#2B2B2B"),["SettingsStrokeBrush"]=("#E5E5E5","#363636"),["SettingsControlBrush"]=("#FFFFFF","#363636"),["SettingsHoverBrush"]=("#F6F6F6","#404040"),["SettingsSecondaryBrush"]=("#5D5D5D","#B3B3B3"),["ToggleOffBrush"]=("#F3F3F3","#2C2C2C"),["ToggleKnobBrush"]=("#5D5D5D","#D0D0D0"),["OnAccentBrush"]=("#FFFFFF","#000000"),
+        ["TextTileBrush"]=("#EDF5FC","#1F3347"),["TextTileForeground"]=("#005FB8","#7CC4FA"),["FileTileBrush"]=("#ECF7EE","#1E3A28"),["FileTileForeground"]=("#107C10","#6CCB5F"),["ImageTileBrush"]=("#FDF4E7","#3F301E"),["ImageTileForeground"]=("#9D5D00","#FCE100"),
+        ["BrandTextBrush"]=("#1A1A1A","#FFFFFF"),["SectionTitleBrush"]=("#1A1A1A","#FFFFFF"),
+        ["ScrimBrush"]=("#33000000","#66000000"),
+        ["ToastBrush"]=("#202020","#F3F3F3"),["ToastTextBrush"]=("#FFFFFF","#1A1A1A"),["ToastBorderBrush"]=("#1FFFFFFF","#1F000000"),
+        ["SearchFocusBorderBrush"]=("#005FB8","#60CDFF"),["SearchRimBrush"]=("#DFDFDF","#3A3A3A"),
+        ["FilterBarBrush"]=("#E8E8E8","#2A2A2A"),["FilterSelectionBrush"]=("#FFFFFF","#3C3C3C"),["FilterSelectionBorderBrush"]=("#DEDEDE","#4A4A4A"),["FilterSelectedTextBrush"]=("#005FB8","#60CDFF"),
+        ["RowHoverBrush"]=("#FAFAFA","#323232"),["RowSelectedBrush"]=("#EBF3FC","#24374D"),["RowSelectedBorderBrush"]=("#45005FB8","#5860CDFF"),
+        ["SelectionBadgeBrush"]=("#E5F1FB","#24374D"),["SelectionBadgeTextBrush"]=("#005FB8","#99D6FF"),["EmptyIconBrush"]=("#6E6E6E","#9E9E9E"),["EmptyIconTileBrush"]=("#0D000000","#14FFFFFF"),
+        ["PreviewCardBorderBrush"]=("#E5E5E5","#363636"),
+        ["GlassShadowBrush"]=("#00000000","#00000000"),["GlassHighlightBrush"]=("#00FFFFFF","#00FFFFFF"),
+        ["RowCardBrush"]=("#FFFFFF","#2B2B2B"),["RowCardBorderBrush"]=("#E5E5E5","#353535"),
+        ["PanelCloseBrush"]=("#D8231A","#FF7B6E"),["PanelDangerBrush"]=("#D8231A","#D8231A"),["PanelStarBrush"]=("#FFB400","#FFC83D"),["PanelDoneBrush"]=("#10931C","#6CCB5F"),["PanelWashBrush"]=("#16000000","#1AFFFFFF"),["PanelRowSelectedBrush"]=("#CCE8FF","#2A4866"),["PanelRowHoverBrush"]=("#E5F3FF","#303A45"),["PanelControlBrush"]=("#E6EAF0","#3C3C3C"),["PanelTrackBrush"]=("#E6EAF0","#363636"),["PanelThumbBrush"]=("#FFFFFF","#4C4C4C"),["PanelThumbLineBrush"]=("#CDD3DC","#5E5E5E")
     };
-    private static void ApplyGeometry(bool modern)
+    // Static, frozen brushes only: zero runtime allocations on settings toggles or scroll.
+    private static readonly Dictionary<string, Brush> fluentBrushes = new();
+    private static Brush Shared(string name, Func<Brush> create)
     {
-        // Classic values are the original shared geometry; Modern is rounder with a visible row selection edge.
-        SetResource("ControlCorners", new CornerRadius(modern ? 8 : 4));
-        SetResource("OverlayCorners", new CornerRadius(modern ? 12 : 8));
-        SetResource("CardCorners", new CornerRadius(modern ? 12 : 8));
-        SetResource("SearchCorners", new CornerRadius(modern ? 12 : 4));
-        SetResource("ToastCorners", new CornerRadius(modern ? 12 : 8));
-        SetResource("PreviewCardCorners", new CornerRadius(modern ? 16 : 12));
-        SetResource("RowCorners", new CornerRadius(modern ? 10 : 0));
-        SetResource("RowSurfaceMargin", modern ? new Thickness(6, 2, 6, 2) : new Thickness(0));
-        SetResource("RowAccentMargin", modern ? new Thickness(8, 20, 0, 20) : new Thickness(0));
-        SetResource("RowAccentWidth", modern ? 3d : 0d);
-        // Rest-state row actions recede in Modern, but never under high contrast.
-        SetResource("RowActionRestOpacity", modern && !SystemParameters.HighContrast ? 0.55 : 1d);
-        SetResource("BrandStripHeight", modern ? 2d : 0d);
-        SetResource("EmptyIconPadding", modern ? new Thickness(20) : new Thickness(0));
-        SetResource("EmptyIconOpacity", modern ? 1d : 0.5);
-        SetResource("ToastBorderThickness", modern ? new Thickness(1) : new Thickness(0));
-        SetResource("PreviewCardBorderThickness", modern ? new Thickness(1) : new Thickness(0));
+        string key = (IsDark ? "dark:" : "light:") + name;
+        if (!fluentBrushes.TryGetValue(key, out var brush)) fluentBrushes[key] = brush = create();
+        return brush;
+    }
+    private static void ApplyFluentBrushes(bool decorated)
+    {
+        var resources = Application.Current.Resources;
+        Brush clear = Brushes.Transparent;
+        object Alias(string key) => resources[key] ?? clear;
+        // Solid, crisp Win11 capsule surfaces and hairlines — frozen brushes so theme transitions never leave unfrozen aliases.
+        SetResource("GlassRimBrush", Shared("capsule-rim", () => Frozen(Parse(IsDark ? "#3A3A3A" : "#DFDFDF"))));
+        SetResource("GlassWellRimBrush", Shared("well-rim", () => Frozen(Parse(IsDark ? "#363636" : "#E5E5E5"))));
+        SetResource("GlassBodyBrush", Shared("capsule-body", () => Frozen(Parse(IsDark ? "#2B2B2B" : "#FFFFFF"))));
+        SetResource("FilterPillBrush", Alias("FilterSelectionBrush"));
+        SetResource("FilterPillRimBrush", decorated ? Alias("FilterSelectionBorderBrush") : clear);
+        SetResource("FilterButtonBorderBrush", clear);
+        SetResource("FilterSelectedLabelBrush", Alias("FilterSelectedTextBrush"));
+        SetResource("FilterHoverBrush", Shared("filter-hover", () => Frozen(Parse(IsDark ? "#12FFFFFF" : "#0A000000"))));
+        // Native Windows 11 Mica shows cleanly through Transparent; opaque fallback uses solid #F3F3F3 / #202020.
+        SetResource("GlassWindowBrush", Translucent ? clear : Alias("BackgroundBrush"));
+        // Record actions: clean Windows 11 subtle icon glyphs, brightening on hover/selection.
+        SetResource("RowActionBrush", clear);
+        SetResource("RowActionForeground", Alias("MutedBrush"));
+        SetResource("RowPinnedForeground", RuntimeFeatureSwitches.PanelLayout ? Alias("AccentBrush") : Shared("pinned", () => Frozen(Parse(IsDark ? "#60CDFF" : "#005FB8"))));
+        SetResource("RowActionRestOpacity", 0.55d);
+        // Keyboard focus without selection shows a neutral marker, not accent blue.
+        SetResource("RowFocusMarkerBrush", Alias("MutedBrush"));
+    }
+    /// <summary>What floats in the panel layout has one wide, faint shadow straight below it, and enough room that nothing cuts it off.</summary>
+    private static void ApplyFloating()
+    {
+        if (!RuntimeFeatureSwitches.PanelLayout) return;
+        double strength = IsDark ? 2.4 : 1; // Black on dark needs more to be seen at all.
+        System.Windows.Media.Effects.DropShadowEffect Shadow(double blur, double depth, double opacity)
+        {
+            var shadow = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = blur, ShadowDepth = depth, Direction = 270, Opacity = opacity * strength, RenderingBias = System.Windows.Media.Effects.RenderingBias.Quality };
+            shadow.Freeze(); return shadow;
+        }
+        SetResource("TipShadow", Shadow(10, 2, .10)); SetResource("MenuShadow", Shadow(22, 6, .12)); SetResource("ToastShadow", Shadow(22, 6, .12));
+        SetResource("TipRoom", new Thickness(12)); SetResource("MenuRoom", new Thickness(20, 16, 20, 28)); SetResource("MenuShiftX", -12d); SetResource("MenuShiftY", -8d); SetResource("SourceMenuOuterRoom", new Thickness(0)); SetResource("SourceMenuRoom", new Thickness(20, 16, 20, 28)); // A pop-up is placed without its outermost margin, so the room for the shadow lies one level in.
+        SetResource("SourceMenuShiftX", -20d); SetResource("SourceMenuShiftY", -12d);
+        // Switches are plain filled shapes: grey or blue ground, white knob, no outline.
+        SetResource("ToggleRim", new Thickness(0)); SetResource("ToggleKnobMargin", new Thickness(2, 0, 2, 0)); SetResource("ToggleKnobSize", 16d);
+        SetResource("ToggleOffBrush", Frozen(Parse(IsDark ? "#4A4A4A" : "#DADDE2"))); SetResource("ToggleKnobBrush", Brushes.White);
+    }
+    private static Color Parse(string value) => (Color)ColorConverter.ConvertFromString(value);
+    private static Brush Frozen(Color color) { var brush = new SolidColorBrush(color); brush.Freeze(); return brush; }
+    // Unified corner system across main window, settings, and preview:
+    // 8 DIP controls & overlays, 12 DIP cards, 18 DIP capsules, 0 DIP full-bleed window sheets.
+    private static void ApplyGeometry()
+    {
+        ApplyFloating();
+        SetResource("ControlCorners", new CornerRadius(8)); SetResource("ToggleCorners", new CornerRadius(10)); SetResource("ToggleKnobRadius", 8d);
+        SetResource("OverlayCorners", new CornerRadius(8));
+        SetResource("CardCorners", new CornerRadius(12));
+        SetResource("SearchCorners", new CornerRadius(18));
+        SetResource("ToastCorners", new CornerRadius(18));
+        SetResource("PreviewCardCorners", new CornerRadius(12));
+        SetResource("RowCorners", new CornerRadius(12));
+        SetResource("ListCorners", new CornerRadius(0));
+        SetResource("SheetCorners", new CornerRadius(0));
+        SetResource("FilterCorners", new CornerRadius(18));
+        SetResource("FilterSelectionCorners", new CornerRadius(15));
+        SetResource("ToolbarButtonCorners", new CornerRadius(18));
+        SetResource("FilterSelectionInset", new Thickness(3));
+        SetResource("FilterBarBorderThickness", new Thickness(1));
+        SetResource("ToolbarButtonBorderThickness", new Thickness(1));
+        SetResource("ToolbarButtonMargin", new Thickness(0));
+        // Rounded record cards with crisp vertical separation and 12 DIP scrollbar gutter.
+        SetResource("RowCardCorners", new CornerRadius(12));
+        SetResource("RowCardBorderThickness", new Thickness(1));
+        SetResource("RowActionWidth", 32d);
+        SetResource("RowActionFontSize", 14d);
+        SetResource("CaptionButtonCorners", new CornerRadius(0));
+        SetResource("ToastBorderThickness", new Thickness(1));
+        SetResource("PreviewCardBorderThickness", new Thickness(1));
+        ApplyLayoutProfile(RuntimeFeatureSwitches.LayoutProfile);
+    }
+    private static void ApplyLayoutProfile(LayoutProfile profile)
+    {
+        switch (profile)
+        {
+            case LayoutProfile.Grid4px:
+                // 4px spatial grid experimental profile: aligned 8px/12px/16px rhythm, integer font scale, & 800px settings max-width.
+                SetResource("PageHeaderMargin", new Thickness(16, 4, 16, 0));
+                SetResource("SearchRowMargin", new Thickness(0, 8, 0, 0));
+                SetResource("SearchInnerPadding", new Thickness(12, 0, 8, 0));
+                SetResource("FilterRowMargin", new Thickness(0, 8, 0, 0));
+                SetResource("HistoryHostMargin", new Thickness(16, 8, 4, 8));
+                SetResource("RowSurfaceMargin", new Thickness(0, 4, 12, 4));
+                SetResource("RowCardMargin", new Thickness(0, 4, 12, 4));
+                SetResource("RowContentMargin", new Thickness(12, 0, 12, 0));
+                SetResource("RowActionMargin", new Thickness(0, 0, 4, 0));
+                SetResource("RowTileColumnWidth", new GridLength(56));
+                SetResource("HistoryRowHeight", 72d);
+                SetResource("HistoryRowTitleFontSize", 14d);
+                SetResource("HistoryRowMetaFontSize", 12d);
+                SetResource("SearchInputFontSize", 14d);
+                SetResource("FilterButtonFontSize", 13d);
+                SetResource("BrandTitleFontSize", 15d);
+                SetResource("HeaderVersionFontSize", 12d);
+                SetResource("EmptyIconPadding", new Thickness(16));
+                SetResource("ToolTipPadding", new Thickness(12, 8, 12, 8));
+                SetResource("SoftButtonPadding", new Thickness(12, 8, 12, 8));
+                SetResource("InputPadding", new Thickness(8, 6, 8, 6));
+                SetResource("ComboMinHeight", 32d);
+                SetResource("MenuItemMinHeight", 32d);
+                SetResource("MenuItemPadding", new Thickness(12, 6, 12, 6));
+                SetResource("MenuSeparatorMargin", new Thickness(8, 4, 8, 4));
+                SetResource("ToastMargin", new Thickness(16));
+                SetResource("ToastPadding", new Thickness(16, 8, 16, 8));
+                SetResource("EmptyDetailMargin", new Thickness(0, 8, 0, 0));
+                SetResource("SettingsContentMaxWidth", 800d);
+                SetResource("SettingsHeaderMargin", new Thickness(16, 12, 16, 12));
+                SetResource("SettingsBodyMargin", new Thickness(16, 4, 16, 24));
+                SetResource("SettingsSectionMargin", new Thickness(0, 20, 0, 0));
+                SetResource("SettingsCardPadding", new Thickness(16, 12, 16, 12));
+                SetResource("SettingsCardMargin", new Thickness(0, 0, 0, 8));
+                SetResource("SettingsRowMargin", new Thickness(0, 4, 0, 4));
+                SetResource("SettingsLabelFontSize", 14d);
+                SetResource("SettingsControlColumnWidth", 184d);
+                break;
+            case LayoutProfile.Compact4px:
+                // 4px compact density experimental profile for power users.
+                SetResource("PageHeaderMargin", new Thickness(16, 4, 16, 0));
+                SetResource("SearchRowMargin", new Thickness(0, 8, 0, 0));
+                SetResource("SearchInnerPadding", new Thickness(12, 0, 8, 0));
+                SetResource("FilterRowMargin", new Thickness(0, 8, 0, 0));
+                SetResource("HistoryHostMargin", new Thickness(16, 8, 4, 8));
+                SetResource("RowSurfaceMargin", new Thickness(0, 2, 12, 2));
+                SetResource("RowCardMargin", new Thickness(0, 2, 12, 2));
+                SetResource("RowContentMargin", new Thickness(12, 0, 12, 0));
+                SetResource("RowActionMargin", new Thickness(0, 0, 4, 0));
+                SetResource("RowTileColumnWidth", new GridLength(52));
+                SetResource("HistoryRowHeight", 60d);
+                SetResource("HistoryRowTitleFontSize", 13d);
+                SetResource("HistoryRowMetaFontSize", 11d);
+                SetResource("SearchInputFontSize", 13d);
+                SetResource("FilterButtonFontSize", 12d);
+                SetResource("BrandTitleFontSize", 14d);
+                SetResource("HeaderVersionFontSize", 11d);
+                SetResource("EmptyIconPadding", new Thickness(12));
+                SetResource("ToolTipPadding", new Thickness(8, 6, 8, 6));
+                SetResource("SoftButtonPadding", new Thickness(12, 6, 12, 6));
+                SetResource("InputPadding", new Thickness(8, 4, 8, 4));
+                SetResource("ComboMinHeight", 28d);
+                SetResource("MenuItemMinHeight", 28d);
+                SetResource("MenuItemPadding", new Thickness(8, 4, 8, 4));
+                SetResource("MenuSeparatorMargin", new Thickness(8, 4, 8, 4));
+                SetResource("ToastMargin", new Thickness(16));
+                SetResource("ToastPadding", new Thickness(12, 8, 12, 8));
+                SetResource("EmptyDetailMargin", new Thickness(0, 8, 0, 0));
+                SetResource("SettingsContentMaxWidth", 720d);
+                SetResource("SettingsHeaderMargin", new Thickness(16, 8, 16, 8));
+                SetResource("SettingsBodyMargin", new Thickness(16, 4, 16, 16));
+                SetResource("SettingsSectionMargin", new Thickness(0, 16, 0, 0));
+                SetResource("SettingsCardPadding", new Thickness(12, 8, 12, 8));
+                SetResource("SettingsCardMargin", new Thickness(0, 0, 0, 4));
+                SetResource("SettingsRowMargin", new Thickness(0, 2, 0, 2));
+                SetResource("SettingsLabelFontSize", 13d);
+                SetResource("SettingsControlColumnWidth", 168d);
+                break;
+            default:
+                // Exact shipped geometry (zero regression baseline).
+                SetResource("PageHeaderMargin", new Thickness(16, 4, 16, 0));
+                SetResource("SearchRowMargin", new Thickness(0, 8, 0, 0));
+                SetResource("SearchInnerPadding", new Thickness(14, 0, 10, 0));
+                SetResource("FilterRowMargin", new Thickness(0, 10, 0, 0));
+                SetResource("HistoryHostMargin", new Thickness(16, 10, 4, 8));
+                SetResource("RowSurfaceMargin", new Thickness(0, 3, 12, 3));
+                SetResource("RowCardMargin", new Thickness(0, 3, 12, 3));
+                SetResource("RowContentMargin", new Thickness(12, 0, 14, 0));
+                SetResource("RowActionMargin", new Thickness(0, 0, 2, 0));
+                SetResource("RowTileColumnWidth", new GridLength(54));
+                SetResource("HistoryRowHeight", 74d);
+                SetResource("HistoryRowTitleFontSize", 14d);
+                SetResource("HistoryRowMetaFontSize", 11.5d);
+                SetResource("SearchInputFontSize", 13.5d);
+                SetResource("FilterButtonFontSize", 12.5d);
+                SetResource("BrandTitleFontSize", 14.5d);
+                SetResource("HeaderVersionFontSize", 11.5d);
+                SetResource("EmptyIconPadding", new Thickness(14));
+                SetResource("ToolTipPadding", new Thickness(10, 7, 10, 7));
+                SetResource("SoftButtonPadding", new Thickness(12, 7, 12, 7));
+                SetResource("InputPadding", new Thickness(8, 5, 8, 5));
+                SetResource("ComboMinHeight", 29d);
+                SetResource("MenuItemMinHeight", 34d);
+                SetResource("MenuItemPadding", new Thickness(10, 6, 10, 6));
+                SetResource("MenuSeparatorMargin", new Thickness(8, 5, 8, 5));
+                SetResource("ToastMargin", new Thickness(18));
+                SetResource("ToastPadding", new Thickness(16, 10, 16, 10));
+                SetResource("EmptyDetailMargin", new Thickness(0, 7, 0, 0));
+                SetResource("SettingsContentMaxWidth", double.PositiveInfinity);
+                SetResource("SettingsHeaderMargin", new Thickness(16, 12, 16, 10));
+                SetResource("SettingsBodyMargin", new Thickness(16, 4, 16, 20));
+                SetResource("SettingsSectionMargin", new Thickness(0, 20, 0, 0));
+                SetResource("SettingsCardPadding", new Thickness(18, 14, 18, 14));
+                SetResource("SettingsCardMargin", new Thickness(0, 0, 0, 4));
+                SetResource("SettingsRowMargin", new Thickness(0, 5, 0, 5));
+                SetResource("SettingsLabelFontSize", 13.5d);
+                SetResource("SettingsControlColumnWidth", 165d);
+                break;
+        }
     }
     private static void SetResource(string name, object value)
     {
         var resources = Application.Current.Resources;
-        if (!Equals(resources[name], value)) resources[name] = value;
+        if (!Equals(resources[name], value)) Publish(name, value);
     }
     private static void Set(string name, string color)
     {

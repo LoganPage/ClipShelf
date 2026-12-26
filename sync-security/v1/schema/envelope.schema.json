@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipshelf.dev/schema/sync-security/v1/envelope.schema.json",
+  "title": "ClipShelf Security Envelope v1",
+  "oneOf": [
+    { "$ref": "pairing-offer.schema.json" },
+    { "$ref": "pairing-response.schema.json" },
+    { "$ref": "pairing-confirmation.schema.json" },
+    { "$ref": "pairing-cancel.schema.json" },
+    { "$ref": "session-offer.schema.json" },
+    { "$ref": "session-response.schema.json" },
+    { "$ref": "session-finalize.schema.json" },
+    { "$ref": "secure-frame.schema.json" },
+    { "$ref": "error.schema.json" }
+  ],
+  "$defs": {
+    "base": {
+      "type": "object",
+      "required": ["securityProtocolVersion", "messageType", "messageId", "sentAtUtc", "body"],
+      "properties": {
+        "securityProtocolVersion": { "const": 1 },
+        "messageType": { "type": "string" },
+        "messageId": { "$ref": "#/$defs/uuidV4" },
+        "sentAtUtc": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{3})?Z$" },
+        "body": { "type": "object" }
+      }
+    },
+    "uuidV4": { "type": "string", "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$" },
+    "base64url16": { "type": "string", "minLength": 22, "maxLength": 22, "pattern": "^[A-Za-z0-9_-]{22}$" },
+    "base64url32": { "type": "string", "minLength": 43, "maxLength": 43, "pattern": "^[A-Za-z0-9_-]{43}$" },
+    "p256PublicKey": { "type": "string", "minLength": 87, "maxLength": 87, "pattern": "^[A-Za-z0-9_-]{87}$" },
+    "p1363Signature": { "type": "string", "minLength": 86, "maxLength": 86, "pattern": "^[A-Za-z0-9_-]{86}$" },
+    "role": { "enum": ["initiator", "responder"] },
+    "syncVersion": { "const": 1 }
+  }
+}

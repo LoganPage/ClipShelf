@@ -49,16 +49,18 @@ try {
     if (Test-Path -LiteralPath $clipErrorFile) { Remove-Item -LiteralPath $clipErrorFile -Force }
     $clipInstallMutex.ReleaseMutex(); $clipOwnsMutex = $false
     $clipInstallMutex.Dispose(); $clipInstallMutex = $null
-    Start-Process -FilePath (Join-Path $clipTargetPath 'ClipShelf.exe') -WindowStyle Hidden
+    Start-Process -FilePath (Join-Path $clipTargetPath 'ClipShelf.exe')
 } catch {
     $clipFailure = 'Line=' + $_.InvocationInfo.ScriptLineNumber + '; Type=' + $_.Exception.GetType().FullName + '; ' + $_.Exception.Message
-    if ($clipBackupDone -and $clipCopyStarted) { Get-ChildItem -LiteralPath (Join-Path $clipBackup 'previous-application') | Copy-Item -Destination $clipTargetPath -Recurse -Force }
-    New-Item -ItemType Directory -Path $clipUpdateRoot -Force | Out-Null
-    $clipFailure | Set-Content -LiteralPath (Join-Path $clipUpdateRoot 'installer-error.log') -Encoding UTF8
-    'Update failed. The previous application was retained or restored. Backups are in ClipShelf-backups.' | Set-Content -LiteralPath (Join-Path $clipUpdateRoot 'last-error.txt') -Encoding UTF8
-    if ($clipOwnsMutex) { $clipInstallMutex.ReleaseMutex(); $clipOwnsMutex = $false }
-    if ($clipInstallMutex) { $clipInstallMutex.Dispose(); $clipInstallMutex = $null }
-    Start-Process -FilePath (Join-Path $clipTargetPath 'ClipShelf.exe') -WindowStyle Hidden
+    if ($clipBackupDone -and $clipCopyStarted) { try { Get-ChildItem -LiteralPath (Join-Path $clipBackup 'previous-application') | Copy-Item -Destination $clipTargetPath -Recurse -Force } catch { } }
+    try {
+        New-Item -ItemType Directory -Path $clipUpdateRoot -Force | Out-Null
+        $clipFailure | Set-Content -LiteralPath (Join-Path $clipUpdateRoot 'installer-error.log') -Encoding UTF8
+        'Update failed. The previous application was retained or restored. Backups are in ClipShelf-backups.' | Set-Content -LiteralPath (Join-Path $clipUpdateRoot 'last-error.txt') -Encoding UTF8
+    } catch { }
+    if ($clipOwnsMutex) { try { $clipInstallMutex.ReleaseMutex() } catch { }; $clipOwnsMutex = $false }
+    if ($clipInstallMutex) { try { $clipInstallMutex.Dispose() } catch { }; $clipInstallMutex = $null }
+    try { Start-Process -FilePath (Join-Path $clipTargetPath 'ClipShelf.exe') } catch { }
     exit 1
 } finally {
     if ($clipOwnsMutex) { $clipInstallMutex.ReleaseMutex() }

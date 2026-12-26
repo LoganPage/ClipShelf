@@ -70,8 +70,9 @@ internal static class NativePreviewTests
             scrollFixture.ApplyTemplate(); scrollFixture.Measure(new Size(300, 120)); scrollFixture.Arrange(new Rect(0, 0, 300, 120)); scrollFixture.UpdateLayout();
             var fixtureBar = (System.Windows.Controls.Primitives.ScrollBar)scrollFixture.Template.FindName("PART_VerticalScrollBar", scrollFixture);
             Check(fixtureBar.Width == 13 && fixtureBar.Margin.Left == 2 && fixtureBar.Margin.Right == 0, "Shared scrollbar moves right without reducing its drag target");
-            foreach (string ext in new[] { "pdf", "docx", "pptx", "xlsx", "xlsm", "txt", "md", "json", "cs" }) Check(PreviewFormatRegistry.Get("x." + ext) != PreviewFormat.Unsupported, "Supported " + ext);
-            foreach (string ext in new[] { "doc", "ppt", "xls", "zip", "mp3", "mp4" }) Check(PreviewFormatRegistry.Get("x." + ext) == PreviewFormat.Unsupported, "Excluded " + ext);
+            foreach (string ext in new[] { "pdf", "doc", "docx", "ppt", "pptx", "xlsx", "xlsm", "txt", "md", "json", "cs" }) Check(PreviewFormatRegistry.Get("x." + ext) != PreviewFormat.Unsupported, "Supported " + ext);
+            foreach (string ext in new[] { "xls", "zip", "mp3", "mp4" }) Check(PreviewFormatRegistry.Get("x." + ext) == PreviewFormat.Unsupported, "Excluded " + ext);
+            await LegacyOfficePreviewTests.RunAsync(root, cache, Check);
             Check(PreviewFormatRegistry.Supports(new ClipItem { Kind = ClipKind.Text }) && PreviewFormatRegistry.Supports(new ClipItem { Kind = ClipKind.Image }), "Latest user override retains text and images");
             foreach (int count in new[] { 1, 20, 200 }) {
                 string path = Path.Combine(root, $"pdf-{count}.pdf"); FilePreviewTests.MakePdf(path, count); var id = DocumentIdentity.Read(path); var watch = Stopwatch.StartNew();

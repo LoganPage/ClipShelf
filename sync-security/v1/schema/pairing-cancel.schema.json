@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipshelf.dev/schema/sync-security/v1/pairing-cancel.schema.json",
+  "allOf": [
+    { "$ref": "envelope.schema.json#/$defs/base" },
+    { "type": "object", "properties": {
+      "securityProtocolVersion": { "const": 1 }, "messageType": { "const": "pairingCancel" }, "messageId": { "$ref": "envelope.schema.json#/$defs/uuidV4" }, "sentAtUtc": { "type": "string" },
+      "body": { "type": "object", "required": ["pairingId", "cancellerRole"], "properties": { "pairingId": { "$ref": "envelope.schema.json#/$defs/base64url16" }, "cancellerRole": { "$ref": "envelope.schema.json#/$defs/role" } }, "additionalProperties": false }
+    }, "unevaluatedProperties": false }
+  ]
+}

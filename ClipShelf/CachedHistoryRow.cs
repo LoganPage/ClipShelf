@@ -12,12 +12,21 @@ public sealed class CachedHistoryRow : Grid
 {
     internal static bool DiagnosticsDisableCache { get; set; }
     private int contentVersion;
+    /// <summary>Off only while the experiment board tries the soft text.</summary>
+    internal static bool SharpText { get; set; } = true;
 
     public CachedHistoryRow()
     {
         Loaded += (_, _) => UpdateCache(VisualTreeHelper.GetDpi(this));
-        DataContextChanged += (_, _) => RefreshCacheAfterContentChange();
+        DataContextChanged += (_, e) => { if (!ReferenceEquals(e.OldValue, e.NewValue)) RefreshCacheAfterContentChange(); };
         Unloaded += (_, _) => contentVersion++;
+    }
+    internal void RefreshTextLook() => UpdateCache(VisualTreeHelper.GetDpi(this));
+    /// <summary>Takes a new bitmap. A kept one can stay at an earlier frame of a motion inside the row.</summary>
+    internal void RenewCache()
+    {
+        if (CacheMode is null) return;
+        CacheMode = null; UpdateCache(VisualTreeHelper.GetDpi(this));
     }
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
@@ -43,7 +52,10 @@ public sealed class CachedHistoryRow : Grid
 
     private void UpdateCache(DpiScale dpi)
     {
-        bool enabled = !DiagnosticsDisableCache && !RuntimeFeatureSwitches.NoRowCache && (RenderCapability.Tier >> 16) > 0;
+        if (RuntimeFeatureSwitches.PanelLayout) RenderOptions.SetClearTypeHint(this, SharpText ? ClearTypeHint.Enabled : ClearTypeHint.Auto);
+        // WPF draws letters in a kept bitmap about a twentieth darker than the same letters beside it, and without their fine edges: one black looked like two.
+        // So the panel's records are drawn directly, like its first line.
+        bool enabled = !RuntimeFeatureSwitches.PanelLayout && !DiagnosticsDisableCache && !RuntimeFeatureSwitches.NoRowCache && (RenderCapability.Tier >> 16) > 0;
         if (!enabled)
         {
             if (CacheMode is not null) CacheMode = null;
@@ -51,7 +63,7 @@ public sealed class CachedHistoryRow : Grid
         }
         if (CacheMode is BitmapCache current
             && Math.Abs(current.RenderAtScale - dpi.DpiScaleX) < .001
-            && current.EnableClearType && current.SnapsToDevicePixels) return;
-        CacheMode = new BitmapCache { RenderAtScale = dpi.DpiScaleX, EnableClearType = true, SnapsToDevicePixels = true };
+            && current.EnableClearType == SharpText && current.SnapsToDevicePixels) return;
+        CacheMode = new BitmapCache { RenderAtScale = dpi.DpiScaleX, EnableClearType = SharpText, SnapsToDevicePixels = true };
     }
 }

@@ -52,6 +52,14 @@ internal static class TextFilePreviewTests
             Check(longDocument.SegmentIndex == 2 && longDocument.Current.Text.Length <= TextChunkReader.ChunkCharacters, "Long single line remains browsable by later segments");
             await provider.MoveAsync(longDocument, -1, default); Check(longDocument.SegmentIndex == 1, "Large text supports previous segment navigation");
 
+            string crlfBoundary = Path.Combine(root, "crlf-boundary.txt");
+            File.WriteAllText(crlfBoundary, new string('B', TextChunkReader.ChunkCharacters - 1) + "\r\nSECOND_LINE", new UTF8Encoding(false));
+            var crlfDoc = await Open(crlfBoundary);
+            var crlfFirst = crlfDoc.Current;
+            var crlfNext = await provider.MoveAsync(crlfDoc, 1, default);
+            int totalBreaks = crlfFirst.Text.Count(c => c == '\n') + crlfNext.Text.Count(c => c == '\n');
+            Check(totalBreaks == 1 && crlfNext.Text == "\nSECOND_LINE", "CRLF straddling chunk boundary in mid-size file does not produce a duplicate newline");
+
             string large = Path.Combine(root, "large.log");
             using (var writer = new StreamWriter(large, false, new UTF8Encoding(false))) for (int i = 0; i < 120000; i++) writer.WriteLine($"{i:D6} 日志内容 event-{i % 97}");
             var pulseWatch = Stopwatch.StartNew(); var loading = Open(large); await Application.Current.Dispatcher.InvokeAsync(() => { });

@@ -16,6 +16,7 @@ internal interface IPreviewPageRenderer : IAsyncDisposable
     async Task<RenderedPage> RenderViewportAsync(DocumentIdentity identity, int page, int width, double dpi, long version, CancellationToken token, double zoom = 1) => (await RenderAsync(identity, page, width, token)) with { RequestVersion = version };
     Task<RenderedPage?> ThumbnailAsync(DocumentIdentity identity, CancellationToken token) => Task.FromResult<RenderedPage?>(null);
     Task<int?> CompletePaginationAsync(DocumentIdentity identity, CancellationToken token) => Task.FromResult<int?>(null);
+    Task ReleaseOthersAsync(string? keepDocumentId) => Task.CompletedTask;
 }
 // Compatibility facade for the session. Conversion is no longer part of this path.
 internal sealed class PdfPageRenderService(PreviewCacheService cache) : IPreviewPageRenderer
@@ -60,6 +61,16 @@ internal sealed class PdfPageRenderService(PreviewCacheService cache) : IPreview
     }, token);
     public async Task<int?> CompletePaginationAsync(DocumentIdentity id, CancellationToken token) {
         await gate.WaitAsync(token); try { return await (await Open(id, token)).GetPageCountAsync(true, token); } finally { gate.Release(); }
+    }
+    public async Task ReleaseOthersAsync(string? keepDocumentId) {
+        await gate.WaitAsync();
+        try {
+            foreach (string key in documents.Keys.Where(k => k != keepDocumentId).ToArray()) {
+                var provider = documents[key];
+                documents.Remove(key);
+                await provider.DisposeAsync();
+            }
+        } finally { gate.Release(); }
     }
     public async ValueTask DisposeAsync() {
         await gate.WaitAsync(); try { foreach (var p in documents.Values) await p.DisposeAsync(); documents.Clear(); } finally { gate.Release(); }

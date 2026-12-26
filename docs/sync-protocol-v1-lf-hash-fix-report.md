@@ -25,9 +25,9 @@ No merge, pull request, release, package, or product installation was performed.
 - Fixed starting commit: `ad8c812e68700a7a8cb7317d90f70d6cd10d83e7`
 - Verified starting HEAD: `ad8c812e68700a7a8cb7317d90f70d6cd10d83e7`
 - Local branch: `codex/sync-protocol-v1-lf-fixtures`
-- Independent Windows checkout: `/Users/Zhuanz/Documents/Codex/2026-05-16/clipshelf-windows-sync-protocol-v1`
+- Independent Windows checkout: `<windows-checkout>`
 
-The existing macOS checkout at `/Users/Zhuanz/Documents/Codex/2026-05-16/macos-windows` was not modified by this task.
+The existing macOS checkout at `<macos-checkout>` was not modified by this task.
 
 ## Modified Files
 

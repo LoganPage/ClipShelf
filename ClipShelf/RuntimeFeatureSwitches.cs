@@ -6,12 +6,37 @@ using System.Windows.Media;
 
 namespace ClipShelf;
 
+/// <summary>Bold is the released motion. Shipped is the set released up to 1.6.0, kept as a fallback.</summary>
+public enum MotionProfile { Shipped, Fluid, Bold }
+
+public enum LayoutProfile
+{
+    Default,
+    Grid4px,
+    Compact4px
+}
+
 /// <summary>
 /// Process-local diagnostic switches. Every value is deliberately off by default so a
 /// normal launch uses the shipped interaction path.
 /// </summary>
 public static class RuntimeFeatureSwitches
 {
+    public static bool OpenLabOnStart { get; private set; }
+    public static LayoutProfile LayoutProfile { get; private set; }
+    private static MotionProfile requestedMotion = MotionProfile.Bold;
+    private static bool classicLayout;
+    /// <summary>Set for test runs without --lab: those suites were written against the classic window and motion.</summary>
+    internal static bool ClassicFixture { get; set; }
+    /// <summary>The narrow panel layout; --layout=classic brings the earlier window back.</summary>
+    public static bool PanelLayout => !classicLayout && (OpenLabOnStart || !ClassicFixture);
+    /// <summary>Any set newer than the classic motion.</summary>
+    public static bool FluidMotion => MotionProfile != MotionProfile.Shipped;
+    /// <summary>The large-movement set: page slide, preview from the row, directional filter change.</summary>
+    public static bool BoldMotion => MotionProfile == MotionProfile.Bold;
+    public static MotionProfile MotionProfile => OpenLabOnStart || !ClassicFixture ? requestedMotion : MotionProfile.Shipped;
+    /// <summary>Slow-motion factor for inspecting motion in the dev build; 1 is real time.</summary>
+    public static double MotionTimeScale { get; private set; } = 1;
     public static bool NativeWheel { get; private set; }
     public static bool InstantWheel { get; private set; }
     public static double? WheelResponse { get; private set; }
@@ -33,6 +58,10 @@ public static class RuntimeFeatureSwitches
     public static bool NoListLayoutMotion { get; private set; }
     public static bool NoDirectMotion { get; private set; }
     public static string? ScrollDiagnosticReport { get; private set; }
+    /// <summary>Diagnostics: keep the opaque window instead of the system Acrylic backdrop (--no-backdrop).</summary>
+    public static bool NoBackdrop { get; private set; }
+    /// <summary>Diagnostics: show a fixture in "Light" or "Dark" without touching settings (--theme=dark).</summary>
+    public static string? ThemeOverride { get; private set; }
 
     public static bool RowMotionEnabled => !NoRowMotion;
     public static BitmapScalingMode ThumbnailBitmapScalingMode => LowThumbnailQuality
@@ -46,6 +75,18 @@ public static class RuntimeFeatureSwitches
         InstantWheel = args.Contains("--wheel=instant", StringComparer.OrdinalIgnoreCase);
         WheelPixelSnap = args.Contains("--wheel-pixel-snap", StringComparer.OrdinalIgnoreCase);
         NoRowCache = args.Contains("--no-row-cache", StringComparer.OrdinalIgnoreCase);
+        NoBackdrop = args.Contains("--no-backdrop", StringComparer.OrdinalIgnoreCase);
+        OpenLabOnStart = args.Contains("--lab", StringComparer.OrdinalIgnoreCase);
+        classicLayout = args.Contains("--layout=classic", StringComparer.OrdinalIgnoreCase);
+        requestedMotion = args.Contains("--motion-profile=shipped", StringComparer.OrdinalIgnoreCase) ? MotionProfile.Shipped
+            : args.Contains("--motion-profile=fluid", StringComparer.OrdinalIgnoreCase) ? MotionProfile.Fluid : MotionProfile.Bold;
+        string? layout = args.FirstOrDefault(argument => argument.StartsWith("--layout=", StringComparison.OrdinalIgnoreCase))?[9..];
+        LayoutProfile = string.Equals(layout, "grid4px", StringComparison.OrdinalIgnoreCase) ? LayoutProfile.Grid4px
+            : string.Equals(layout, "compact", StringComparison.OrdinalIgnoreCase) || string.Equals(layout, "compact4px", StringComparison.OrdinalIgnoreCase) ? LayoutProfile.Compact4px
+            : LayoutProfile.Default;
+        string? theme = args.FirstOrDefault(argument => argument.StartsWith("--theme=", StringComparison.OrdinalIgnoreCase))?[8..];
+        ThemeOverride = string.Equals(theme, "dark", StringComparison.OrdinalIgnoreCase) ? "Dark"
+            : string.Equals(theme, "light", StringComparison.OrdinalIgnoreCase) ? "Light" : null;
         LowThumbnailQuality = args.Contains("--thumbnail-quality=low", StringComparer.OrdinalIgnoreCase);
         NoRowMotion = args.Contains("--no-row-motion", StringComparer.OrdinalIgnoreCase);
         NoDragRender = args.Contains("--no-drag-render", StringComparer.OrdinalIgnoreCase);
@@ -91,6 +132,9 @@ public static class RuntimeFeatureSwitches
 
     internal static void Reset()
     {
+        OpenLabOnStart = false; LayoutProfile = LayoutProfile.Default;
+        requestedMotion = MotionProfile.Bold; MotionTimeScale = 1;
+        NoBackdrop = false; ThemeOverride = null;
         NativeWheel = InstantWheel = WheelPixelSnap = NoRowCache = LowThumbnailQuality = NoRowMotion = NoDragRender = false;
         NoMicroMotion = NoIndicatorMotion = NoOverlayMotion = NoListLayoutMotion = NoDirectMotion = false;
         WheelResponse = null; WheelPrewarmMs = 0; WheelLaunch = null;
@@ -105,8 +149,40 @@ public static class RuntimeFeatureSwitches
         SnappyWheel = snappy; BalancedWheel = balanced; SoftWheel = soft; ClassicWheel = false;
     }
 
+    internal static void SetMotionProfile(MotionProfile value) { if (OpenLabOnStart) requestedMotion = value; }
+    internal static void SetMotionTimeScale(double value) => MotionTimeScale = OpenLabOnStart ? Math.Clamp(value, .1, 1) : 1;
+    internal static void SetLayoutProfile(LayoutProfile profile) => LayoutProfile = profile;
+    internal static void SetThemeOverride(string? theme) => ThemeOverride = theme is "Light" or "Dark" ? theme : null;
+    internal static void SetNoBackdrop(bool value) => NoBackdrop = value;
+    internal static void SetAllMotionOff(bool off)
+    {
+        NoRowMotion = off;
+        NoMicroMotion = off;
+        NoIndicatorMotion = off;
+        NoOverlayMotion = off;
+        NoListLayoutMotion = off;
+        NoDirectMotion = off;
+    }
+    internal static void SetWheelMode(string? mode)
+    {
+        NativeWheel = InstantWheel = ClassicWheel = SnappyWheel = BalancedWheel = SoftWheel = false;
+        WheelResponse = null; WheelPrewarmMs = 0; WheelLaunch = null;
+        if (string.Equals(mode, "native", StringComparison.OrdinalIgnoreCase)) NativeWheel = true;
+        else if (string.Equals(mode, "snappy", StringComparison.OrdinalIgnoreCase)) ApplyPreset(response: 90, prewarmMs: 90, snappy: true);
+        else if (string.Equals(mode, "balanced", StringComparison.OrdinalIgnoreCase)) ApplyPreset(response: 65, prewarmMs: 60, balanced: true);
+        else if (string.Equals(mode, "soft", StringComparison.OrdinalIgnoreCase)) ApplyPreset(response: 45, prewarmMs: 0, soft: true);
+        else if (string.Equals(mode, "classic", StringComparison.OrdinalIgnoreCase)) { ApplyPreset(response: WheelScrollMotion.DefaultResponseFrequency, prewarmMs: 0); ClassicWheel = true; }
+    }
+    internal static void ResetLabOverrides()
+    {
+        bool openLab = OpenLabOnStart;
+        Reset();
+        OpenLabOnStart = openLab;
+    }
+
     internal static object Snapshot() => new
     {
+        layoutProfile = LayoutProfile.ToString(),
         nativeWheel = NativeWheel, instantWheel = InstantWheel, wheelResponse = WheelResponse,
         wheelPrewarmMs = WheelPrewarmMs, wheelLaunch = WheelLaunch,
         wheelPreset = SnappyWheel ? "snappy" : BalancedWheel ? "balanced" : SoftWheel ? "soft" : ClassicWheel ? "classic" : null,

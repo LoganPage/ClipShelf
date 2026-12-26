@@ -12,7 +12,7 @@ namespace ClipShelf;
 internal sealed class SafeOoxmlPackage : IDisposable
 {
     internal const long TotalLimit = 256L * 1024 * 1024, EntryLimit = 32L * 1024 * 1024;
-    private readonly FileStream file; private readonly ZipArchive zip; private readonly Dictionary<string, ZipArchiveEntry> entries;
+    private readonly FileStream file; private readonly ZipArchive zip; private readonly Dictionary<string, ZipArchiveEntry> entries; private readonly Dictionary<string, ZipArchiveEntry> entriesIgnoreCase;
     internal SafeOoxmlPackage(string path) {
         using var timing = PreviewMetrics.Measure("zip-directory");
         file = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
@@ -21,21 +21,25 @@ internal sealed class SafeOoxmlPackage : IDisposable
             if (header[0] == 0xD0 && header[1] == 0xCF) throw new PreviewException("Encrypted", "文档已加密或使用旧二进制格式，请使用默认应用打开。");
             zip = new ZipArchive(file, ZipArchiveMode.Read);
             if (zip.Entries.Count > 10000) throw Limit();
-            long total = 0; entries = new(StringComparer.Ordinal);
+            long total = 0; entries = new(StringComparer.Ordinal); entriesIgnoreCase = new(StringComparer.OrdinalIgnoreCase);
             foreach (var entry in zip.Entries) {
-                if (entry.Length > EntryLimit || (total += entry.Length) > TotalLimit || entry.FullName.Contains('\\') || entry.FullName.StartsWith('/') || entry.FullName.Split('/').Contains("..")) throw Limit();
+                if (entry.Length < 0 || entry.Length > EntryLimit || entry.Length > TotalLimit - total || entry.FullName.Contains('\\') || entry.FullName.StartsWith('/') || entry.FullName.Split('/').Contains("..")) throw Limit();
+                total += entry.Length;
                 if (!entries.TryAdd(entry.FullName, entry)) throw new PreviewException("InvalidPackage", "文档包包含重复条目。");
+                entriesIgnoreCase.TryAdd(entry.FullName, entry);
             }
         } catch { file.Dispose(); throw; }
     }
     internal static PreviewException Limit() => new("SafetyLimit", "文档超出快速预览安全限制，请使用默认应用打开。");
-    internal bool Has(string path) => entries.ContainsKey(path);
-    internal long Length(string path) => entries.TryGetValue(path, out var e) ? e.Length : 0;
-    internal Stream OpenPart(string path) => entries.TryGetValue(path, out var entry)
+    private bool TryGetEntry(string path, out ZipArchiveEntry entry) =>
+        entries.TryGetValue(path, out entry!) || entriesIgnoreCase.TryGetValue(path, out entry!);
+    internal bool Has(string path) => TryGetEntry(path, out _);
+    internal long Length(string path) => TryGetEntry(path, out var e) ? e.Length : 0;
+    internal Stream OpenPart(string path) => TryGetEntry(path, out var entry)
         ? entry.Open() : throw new PreviewException("MissingRelationship", "文档缺少所需内容或关联文件。");
     internal byte[] Bytes(string path, CancellationToken token, int max = (int)EntryLimit) {
         token.ThrowIfCancellationRequested();
-        if (!entries.TryGetValue(path, out var entry)) throw new PreviewException("MissingRelationship", "文档缺少所需内容或关联文件。");
+        if (!TryGetEntry(path, out var entry)) throw new PreviewException("MissingRelationship", "文档缺少所需内容或关联文件。");
         if (entry.Length > max) throw Limit();
         using var input = entry.Open(); using var output = new MemoryStream(); var buffer = new byte[16384];
         int read; while ((read = input.Read(buffer)) > 0) { token.ThrowIfCancellationRequested(); if (output.Length + read > max) throw Limit(); output.Write(buffer, 0, read); }

@@ -20,6 +20,9 @@ internal static class TransitionCache
 
     internal static void Begin(UIElement element)
     {
+        // The dev motion sets move and scale a sheet much further. With a cached sheet that kills WPF's render
+        // thread on a composited desktop (0x88980406), after which every window operation fails.
+        if (RuntimeFeatureSwitches.FluidMotion) return;
         if (element.CacheMode is not null || (RenderCapability.Tier >> 16) == 0) return;
         DpiScale dpi = VisualTreeHelper.GetDpi(element);
         Size size = element.RenderSize;

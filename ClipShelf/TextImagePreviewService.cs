@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace ClipShelf;
@@ -29,16 +30,18 @@ internal sealed class TextImagePreviewService(PreviewCacheService cache)
         if (cache.Get(key) is { } cached) return new RenderedPage(identity.Id, 0, 1, cached);
         try {
             if (identity.Size > 256L * 1024 * 1024) throw new PreviewException("ImageTooLarge", "图片文件超过 256 MB，无法安全生成快速预览。");
-            using var stream = new FileStream(identity.Path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var stream = new FileStream(identity.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.DelayCreation, BitmapCacheOption.None);
             var frame = decoder.Frames[0];
             if ((long)frame.PixelWidth * frame.PixelHeight > 200_000_000) throw new PreviewException("ImageTooLarge", "图片像素尺寸过大，无法安全生成快速预览。");
+            ushort orientation = ReadExifOrientation(frame.Metadata as BitmapMetadata);
             double scale = Math.Min(1, Math.Min((double)width / frame.PixelWidth, Math.Min(5600d / frame.PixelHeight, Math.Sqrt(14_000_000d / ((double)frame.PixelWidth * frame.PixelHeight)))));
             int targetWidth = Math.Max(1, (int)(frame.PixelWidth * scale));
             token.ThrowIfCancellationRequested();
             stream.Position = 0;
-            var image = new BitmapImage(); image.BeginInit(); image.CacheOption = BitmapCacheOption.OnLoad;
-            image.DecodePixelWidth = targetWidth; image.StreamSource = stream; image.EndInit(); image.Freeze();
+            var decoded = new BitmapImage(); decoded.BeginInit(); decoded.CacheOption = BitmapCacheOption.OnLoad;
+            decoded.DecodePixelWidth = targetWidth; decoded.StreamSource = stream; decoded.EndInit(); decoded.Freeze();
+            BitmapSource image = ApplyExifOrientation(decoded, orientation);
             token.ThrowIfCancellationRequested();
             cache.Put(key, image);
             return new RenderedPage(identity.Id, 0, 1, image);
@@ -48,4 +51,34 @@ internal sealed class TextImagePreviewService(PreviewCacheService cache)
         catch (PreviewException) { throw; }
         catch (Exception) { throw new PreviewException("InvalidImage", "图片损坏或系统不支持此图片编码，无法生成预览。"); }
     }, token);
+
+    internal static ushort ReadExifOrientation(BitmapMetadata? metadata)
+    {
+        if (metadata is null) return 1;
+        try
+        {
+            if (metadata.ContainsQuery("/app1/ifd/{ushort=274}") && metadata.GetQuery("/app1/ifd/{ushort=274}") is ushort value) return value;
+        }
+        catch (Exception ex) when (ex is NotSupportedException or ArgumentException or IOException) { }
+        return 1;
+    }
+
+    internal static BitmapSource ApplyExifOrientation(BitmapSource source, ushort orientation)
+    {
+        Transform? transform = orientation switch
+        {
+            2 => new ScaleTransform(-1, 1),
+            3 => new RotateTransform(180),
+            4 => new ScaleTransform(1, -1),
+            5 => new TransformGroup { Children = { new RotateTransform(90), new ScaleTransform(-1, 1) } },
+            6 => new RotateTransform(90),
+            7 => new TransformGroup { Children = { new RotateTransform(270), new ScaleTransform(-1, 1) } },
+            8 => new RotateTransform(270),
+            _ => null
+        };
+        if (transform is null) return source;
+        var oriented = new TransformedBitmap(source, transform);
+        oriented.Freeze();
+        return oriented;
+    }
 }

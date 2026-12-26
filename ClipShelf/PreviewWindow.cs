@@ -16,27 +16,28 @@ using System.Windows.Threading;
 
 namespace ClipShelf;
 
-public sealed class PreviewWindow : Window
+public sealed partial class PreviewWindow : Window
 {
     private readonly PreviewSession session;
     private readonly PreviewCacheService cache;
     private readonly IImageOcrService ocrService;
     private readonly IOcrClipboard ocrClipboard;
     private readonly bool ownsCache;
-    private readonly Border card = new() { CornerRadius = new(12), Margin = new(12), RenderTransformOrigin = new(.5, .35), Opacity = 0 };
-    private readonly ScaleTransform cardScale = new(.97, .97);
-    private readonly TranslateTransform cardShift = new(0, 8);
-    private readonly TextBlock title = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold };
+    private readonly Border card = new() { CornerRadius = new(8), Margin = new(10), RenderTransformOrigin = new(.5, .35), Opacity = 0 };
+    private readonly ScaleTransform cardScale = new(MotionTokens.PreviewScale, MotionTokens.PreviewScale);
+    private readonly TranslateTransform cardShift = new(0, MotionTokens.PreviewOffset);
+    private readonly TextBlock title = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeights.SemiBold, FontSize = 14 };
     private readonly TextBlock pages = new() { Width = 128, TextAlignment = TextAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     private readonly RecordTypeIcon icon = new() { Width = 32, Height = 28, Margin = new(0, 0, 10, 0) };
-    private readonly Image image = new() { Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Top };
+    private readonly Image image = new() { Stretch = Stretch.Uniform, VerticalAlignment = Fits ? VerticalAlignment.Center : VerticalAlignment.Top };
     private readonly Image previous = new() { Stretch = Stretch.Uniform, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false };
     private readonly OcrSelectionOverlay ocrSelection = new();
-    private readonly TextBox textContent = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontSize = 16,
-        BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(14), VerticalAlignment = VerticalAlignment.Top,
+    private readonly TextBox textContent = new() { IsReadOnly = true, TextWrapping = TextWrapping.Wrap, FontSize = 15,
+        BorderThickness = new(0), Background = Brushes.Transparent, Padding = new(18, 14, 18, 14), VerticalAlignment = VerticalAlignment.Top,
         VerticalScrollBarVisibility = ScrollBarVisibility.Disabled, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-        Visibility = Visibility.Collapsed };
-    private readonly TextBlock lineNumbers = new() { FontSize = 16, TextAlignment = TextAlignment.Right, Padding = new(10, 14, 8, 14), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+        IsInactiveSelectionHighlightEnabled = true, Visibility = Visibility.Collapsed };
+    private readonly Grid pageLayers = new() { Margin = new(10) };
+    private readonly TextBlock lineNumbers = new() { FontSize = 15, TextAlignment = TextAlignment.Right, Padding = new(12, 14, 8, 14), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
     private readonly TextBlock textNotice = new() { Margin = new(14, 8, 14, 12), TextWrapping = TextWrapping.Wrap };
     private readonly Grid textPanel = new() { Visibility = Visibility.Collapsed };
     private readonly StackPanel segmentControls = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 4, 0, 12) };
@@ -83,16 +84,21 @@ public sealed class PreviewWindow : Window
     private readonly DispatcherTimer resizeTimer = new() { Interval = TimeSpan.FromMilliseconds(180) };
     private readonly DispatcherTimer zoomTimer = new() { Interval = TimeSpan.FromMilliseconds(220) };
     private double visualZoom = 1;
+    private readonly TaskCompletionSource<bool> closedAndReleased = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal bool IsClosing => closing;
+    internal void ResumeFromClose() => ReverseClose();
     internal Task Cleanup { get; private set; } = Task.CompletedTask;
     internal Task PendingOcr { get; private set; } = Task.CompletedTask;
     internal object? PresentedContent => session.Error is not null ? errorText : displayedSpreadsheet is not null ? spreadsheet : displayedText is not null ? textContent : image;
+    /// <summary>What is on the screen belongs to the current record.</summary>
+    internal bool ShowsCurrent => !holding && !session.Loading && (session.Error is not null || (displayedSpreadsheet ?? displayedText ?? (object?)displayed) is { } seen && (ReferenceEquals(seen, session.Presented) || ReferenceEquals(seen, session.PresentedText) || ReferenceEquals(seen, session.PresentedSpreadsheet)));
     internal Task PendingRender => session.Pending;
     internal int FileIndex => 0;
     internal int PageIndex => session.Page;
     internal int RecordIndex => session.Index;
     internal PreviewSession Session => session;
     internal string DisplayedLocation => fileLocation.Text;
-    internal TextBox TextContent => textContent;
+    internal TextBox TextContent { get { PourAll(); return textContent; } }
     internal TextBox PreviewSearch => previewSearch;
     internal string OcrText => ocrSelectedText.Length > 0 ? ocrSelectedText : ocrAllText;
     internal string OcrSelectedText => ocrSelectedText;
@@ -112,6 +118,20 @@ public sealed class PreviewWindow : Window
     internal event Action<ClipItem>? RecordChanged;
     private string? ActionPath => session.Path ?? session.Current.SourcePath ?? (session.Current.FilePaths.Count > 0 ? session.Current.FilePaths[0] : null);
     internal void SetAnimationOrigin(double rowFraction) => card.RenderTransformOrigin = new Point(.5, Math.Clamp(rowFraction, .1, .9));
+    /// <summary>Bold dev motion: supplies the previewed record's row on screen, so the card can grow from it and return to it.</summary>
+    internal ClipItem CurrentRecord => session.Current;
+    internal Func<Rect?>? RowOnScreen { get; set; }
+    private PreviewFlight? flight;
+    internal PreviewFlight? Flight => flight;
+    private (double ScaleX, double ScaleY, double X, double Y)? RowPose()
+    {
+        if (!RuntimeFeatureSwitches.BoldMotion || card.ActualWidth <= 0 || card.ActualHeight <= 0
+            || RowOnScreen?.Invoke() is not { } screen || VisualTreeHelper.GetParent(card) is not UIElement host) return null;
+        var row = new Rect(host.PointFromScreen(screen.TopLeft), host.PointFromScreen(screen.BottomRight));
+        if (row.Width <= 0 || row.Height <= 0 || !row.IntersectsWith(new Rect(host.RenderSize))) return null;
+        // The card's transform origin is its own top-left corner while it morphs.
+        return (row.Width / card.ActualWidth, row.Height / card.ActualHeight, row.X - card.Margin.Left, row.Y - card.Margin.Top);
+    }
     public PreviewWindow(IReadOnlyList<ClipItem> items, int index) : this(items, index, null) { }
     internal PreviewWindow(IReadOnlyList<ClipItem> items, int index, PreviewCacheService? sharedCache, bool prewarmAdjacent = false,
         IImageOcrService? ocrService = null, IOcrClipboard? ocrClipboard = null)
@@ -119,7 +139,9 @@ public sealed class PreviewWindow : Window
         if (items.Count == 0) throw new ArgumentException("No preview items", nameof(items));
         cache = sharedCache ?? new(); ownsCache = sharedCache is null; this.ocrService = ocrService ?? new ImageOcrService(); this.ocrClipboard = ocrClipboard ?? new OcrClipboard();
         session = new(items, index, cache, prewarmAdjacent: prewarmAdjacent); lastRecordIndex = session.Index;
-        Width = 900; Height = 720; MinWidth = 620; MinHeight = 420; WindowStartupLocation = WindowStartupLocation.CenterOwner;
+        Width = Math.Min(980, Math.Max(680, SystemParameters.WorkArea.Width * 0.86));
+        Height = Math.Min(760, Math.Max(480, SystemParameters.WorkArea.Height * 0.86));
+        MinWidth = Fits ? LeastWidth : 620; MinHeight = Fits ? LeastHeight : 420; WindowStartupLocation = WindowStartupLocation.CenterOwner;
         Title = "快速预览 · ClipShelf";
         SetResourceReference(BackgroundProperty, "BackgroundBrush"); SetResourceReference(ForegroundProperty, "TextBrush");
         FocusCuePolicy.SetIsEnabled(this, true);
@@ -130,8 +152,8 @@ public sealed class PreviewWindow : Window
         card.SetResourceReference(Border.BorderBrushProperty, "PreviewCardBorderBrush");
         card.SetResourceReference(Border.BorderThicknessProperty, "PreviewCardBorderThickness");
         foreach (var overlay in new[] { searchPanel, ocrLayer, loading, skeleton, errorLayer }) overlay.SetResourceReference(Border.CornerRadiusProperty, "CardCorners");
-        var layout = new Grid(); layout.RowDefinitions.Add(new() { Height = new GridLength(56) }); layout.RowDefinitions.Add(new());
-        var toolbar = new DockPanel { Margin = new(14, 8, 14, 8) };
+        var layout = new Grid(); layout.RowDefinitions.Add(new() { Height = new GridLength(48) }); layout.RowDefinitions.Add(new());
+        var toolbar = new DockPanel { Margin = new(14, 6, 14, 6) };
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
         controls.Children.Add(pages);
         searchToggle = Button("\uE721", "在预览文本中查找（Ctrl+F）", ShowTextSearch);
@@ -143,8 +165,7 @@ public sealed class PreviewWindow : Window
         back = Button("\uE76B", "上一页（←）", () => NavigatePage(-1)); next = Button("\uE76C", "下一页（→）", () => NavigatePage(1));
         controls.Children.Add(back); controls.Children.Add(next); controls.Children.Add(Button("\uE838", "在资源管理器中显示", Reveal)); controls.Children.Add(Button("\uE8BB", "关闭（Space / Esc）", Close));
         DockPanel.SetDock(controls, Dock.Right); toolbar.Children.Add(controls); toolbar.Children.Add(icon); toolbar.Children.Add(title); layout.Children.Add(toolbar);
-        var content = new Grid { ClipToBounds = true, Margin = new(10, 0, 10, 10) }; Grid.SetRow(content, 1); layout.Children.Add(content);
-        var pageLayers = new Grid { Margin = new(12) };
+        var content = contentHost; Grid.SetRow(content, 1); layout.Children.Add(content);
         var retained = new Canvas { IsHitTestVisible = false, ClipToBounds = true };
         retained.Children.Add(previous); pageLayers.Children.Add(retained); pageLayers.Children.Add(image);
         Panel.SetZIndex(ocrSelection, 6); pageLayers.Children.Add(ocrSelection);
@@ -182,11 +203,16 @@ public sealed class PreviewWindow : Window
         loading.SetResourceReference(Border.BackgroundProperty, "ActionBrush"); loading.Child = loadingText; content.Children.Add(loading);
         var errorStack = new StackPanel { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
         warnings.SetResourceReference(ForegroundProperty, "MutedBrush"); content.Children.Add(warnings);
+        if (Fits)
+        {
+            errorSign = new SmoothBorder { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 0, 0, 16) }; errorStack.Children.Add(errorSign); errorStack.Children.Add(errorTitle);
+            errorText.Margin = new(0, 4, 0, 0); errorText.MaxWidth = 340; errorText.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); errorText.SetResourceReference(TextBlock.FontSizeProperty, "PanelCaptionSize"); errorTitle.SetResourceReference(TextBlock.FontSizeProperty, "PanelBodySize");
+        }
         errorStack.Children.Add(errorText);
         fileLocation.SetResourceReference(ForegroundProperty, "MutedBrush");
         System.Windows.Automation.AutomationProperties.SetName(fileLocation, "文件位置"); errorStack.Children.Add(fileLocation);
         var errorButtons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, 18, 0, 0) };
-        retry = TextButton("重试", () => session.Retry()); errorButtons.Children.Add(retry); errorButtons.Children.Add(TextButton("默认应用打开", OpenDefault)); errorButtons.Children.Add(TextButton("在资源管理器中显示", Reveal)); errorStack.Children.Add(errorButtons);
+        retry = TextButton("重试", () => session.Retry()); errorButtons.Children.Add(retry); errorButtons.Children.Add(errorOpen = TextButton("默认应用打开", OpenDefault)); errorButtons.Children.Add(errorReveal = TextButton("在资源管理器中显示", Reveal)); errorStack.Children.Add(errorButtons);
         errorLayer.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); errorLayer.Child = errorStack; content.Children.Add(errorLayer);
         var searchLayout = new StackPanel { Orientation = Orientation.Horizontal };
         searchLayout.Children.Add(previewSearch); searchLayout.Children.Add(searchStatus);
@@ -195,22 +221,28 @@ public sealed class PreviewWindow : Window
         searchLayout.Children.Add(Button("\uE8BB", "关闭查找（Esc）", HideTextSearch));
         searchPanel.SetResourceReference(Border.BackgroundProperty, "SurfaceBrush"); searchPanel.Child = searchLayout; Panel.SetZIndex(searchPanel, 20); content.Children.Add(searchPanel);
         card.Child = layout; Content = card;
+        if (Fits) HideZoomWhenIdle();
         session.Changed += Update;
         PreviewKeyDown += OnPreviewKey;
-        PreviewKeyUp += (_, e) => e.Handled = true;
-        Loaded += (_, _) => { session.PixelDpi = VisualTreeHelper.GetDpi(this).PixelsPerInchX; session.PixelWidth = Math.Clamp((int)((ActualWidth - 70) * VisualTreeHelper.GetDpi(this).DpiScaleX), 480, 1800); AnimateCard(true); session.Start(); Focus(); };
-        resizeTimer.Tick += (_, _) => { resizeTimer.Stop(); if (!closing) { session.PixelDpi = VisualTreeHelper.GetDpi(this).PixelsPerInchX; session.Resize((int)((ActualWidth - 70) * VisualTreeHelper.GetDpi(this).DpiScaleX), deferRender: zoomTimer.IsEnabled && Math.Abs(visualZoom - session.ZoomFactor) >= .001); } };
+        PreviewKeyUp += (_, e) => { if (!previewSearch.IsKeyboardFocusWithin) e.Handled = true; };
+        Loaded += (_, _) => { session.PixelDpi = VisualTreeHelper.GetDpi(this).PixelsPerInchX; session.PixelWidth = PictureDetail(VisualTreeHelper.GetDpi(this).DpiScaleX); if (flight is null) AnimateCard(true); session.Start(); Focus(); flight?.Open(() => !session.Loading && (displayed ?? displayedText ?? (object?)displayedSpreadsheet ?? session.Error) is not null); };
+        SourceInitialized += (_, _) =>
+        {
+            flight = PreviewFlight.Prepare(this, RowOnScreen); if (flight is null) return;
+            card.Opacity = 1; cardScale.ScaleX = cardScale.ScaleY = 1; cardShift.X = cardShift.Y = 0; // The window moves as a whole, its card not once more.
+        };
+        resizeTimer.Tick += (_, _) => { resizeTimer.Stop(); if (!closing) { session.PixelDpi = VisualTreeHelper.GetDpi(this).PixelsPerInchX; if (!Fits || PictureDetail(VisualTreeHelper.GetDpi(this).DpiScaleX) > session.PixelWidth) session.Resize((int)((ActualWidth - 70) * VisualTreeHelper.GetDpi(this).DpiScaleX), deferRender: zoomTimer.IsEnabled && Math.Abs(visualZoom - session.ZoomFactor) >= .001); } };
         zoomTimer.Tick += (_, _) => { zoomTimer.Stop(); if (resizeTimer.IsEnabled) { zoomTimer.Start(); return; } if (!closing) session.SetZoomFactor(visualZoom); };
-        SizeChanged += (_, _) => { if (IsLoaded && !closing) { resizeTimer.Stop(); resizeTimer.Start(); } };
+        SizeChanged += (_, _) => { if (IsLoaded && !closing) { if (!fitting && flight is not { Landed: false }) sizedByUser = true; if (image.Visibility == Visibility.Visible) image.Width = previous.Width = PictureWidth() * visualZoom; resizeTimer.Stop(); resizeTimer.Start(); } };
         DpiChanged += (_, _) => { if (!closing) { resizeTimer.Stop(); resizeTimer.Start(); } };
         PreviewMouseWheel += OnPreviewWheel;
-        previewSearch.TextChanged += (_, _) => { if (!updatingSearch && displayedTextViewModel is { } view) { view.SearchText = previewSearch.Text; FindText(false, true); } };
-        previewSearch.KeyDown += (_, e) => { if (e.Key == Key.Enter) { FindText(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); e.Handled = true; } };
+        previewSearch.TextChanged += (_, _) => { if (!updatingSearch && displayedTextViewModel is { } view) { view.SearchText = previewSearch.Text; FindText(false, true, focusText: false); } };
+        previewSearch.KeyDown += (_, e) => { if (e.Key == Key.Enter) { FindText(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), focusText: false); e.Handled = true; } };
         scroll.ScrollChanged += (_, _) => { if (displayedTextViewModel is { } view && textPanel.IsVisible) view.ScrollOffset = scroll.VerticalOffset; };
         image.SizeChanged += (_, _) => ocrSelection.InvalidateVisual();
         ocrSelection.SelectionChanged += OnOcrSelectionChanged;
-        Closing += OnClosing;
-        Closed += (_, _) => { ResetOcrState(); resizeTimer.Stop(); zoomTimer.Stop(); scroll.CancelWheelMotion(); MotionDriver.Current.Cancel(card); MotionDriver.Current.Cancel(image); MotionDriver.Current.Cancel(textPanel); MotionDriver.Current.Cancel(spreadsheet); session.Changed -= Update; ocrSelection.SelectionChanged -= OnOcrSelectionChanged; PreviewKeyDown -= OnPreviewKey; PreviewMouseWheel -= OnPreviewWheel; appearance.Dispose(); image.Source = previous.Source = null; textContent.Clear(); ocrText.Clear(); spreadsheet.ItemsSource = null; Cleanup = ReleaseAsync(); };
+        Closing += OnClosing; Loaded += (_, _) => _ = WarmTurn();
+        Closed += (_, _) => { zoomIdle.Stop(); MotionDriver.Current.Cancel(zoomControls); flight?.Dispose(); glide?.Dispose(); glide = null; ResetOcrState(); resizeTimer.Stop(); zoomTimer.Stop(); scroll.CancelWheelMotion(); MotionDriver.Current.Cancel(card); MotionDriver.Current.Cancel(image); MotionDriver.Current.Cancel(textPanel); MotionDriver.Current.Cancel(spreadsheet); session.Changed -= Update; ocrSelection.SelectionChanged -= OnOcrSelectionChanged; PreviewKeyDown -= OnPreviewKey; PreviewMouseWheel -= OnPreviewWheel; appearance.Dispose(); image.Source = previous.Source = null; PourText(""); ocrText.Clear(); spreadsheet.ItemsSource = null; Cleanup = FinishReleaseAsync(); };
     }
     private static string ColumnName(int index) { string name = ""; for (int n = index + 1; n > 0; n = (n - 1) / 26) name = (char)('A' + (n - 1) % 26) + name; return name; }
     private static Button Button(string glyph, string tooltip, Action action)
@@ -226,28 +258,38 @@ public sealed class PreviewWindow : Window
     {
         scroll.CancelWheelMotion();
         if (HandleOcrShortcut(e.Key, Keyboard.Modifiers)) { e.Handled = true; return; }
-        if (PreviewFormatRegistry.FormatOf(session.Current) == PreviewFormat.Spreadsheet && session.PresentedSpreadsheet is not null && Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.PageDown or Key.PageUp or Key.Home or Key.End) {
+        Key key = e.Key == Key.System ? e.SystemKey : e.Key; ModifierKeys held = Keyboard.Modifiers;
+        if (!KeyMap.Translate((Owner as MainWindow)?.Store.Settings, preview: true, previewSearch.IsKeyboardFocusWithin, ref key, ref held)) { e.Handled = true; return; }
+        if (key == (e.Key == Key.System ? e.SystemKey : e.Key)) key = e.Key; // Alt alone stays the window's.
+        if (PreviewFormatRegistry.FormatOf(session.Current) == PreviewFormat.Spreadsheet && session.PresentedSpreadsheet is not null && held == ModifierKeys.None && key is Key.PageDown or Key.PageUp or Key.Home or Key.End) {
             var viewer = FindScrollViewer(spreadsheet);
-            if (viewer is not null) { if (e.Key == Key.PageDown) viewer.PageDown(); else if (e.Key == Key.PageUp) viewer.PageUp(); else if (e.Key == Key.Home) viewer.ScrollToTop(); else viewer.ScrollToBottom(); }
+            if (viewer is not null) { if (key == Key.PageDown) viewer.PageDown(); else if (key == Key.PageUp) viewer.PageUp(); else if (key == Key.Home) viewer.ScrollToTop(); else viewer.ScrollToBottom(); }
             e.Handled = true; return;
         }
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract or Key.D0 or Key.NumPad0 && session.PresentedSpreadsheet is null) {
-            SetVisualZoom(e.Key is Key.OemPlus or Key.Add ? visualZoom * 1.2 : e.Key is Key.OemMinus or Key.Subtract ? visualZoom / 1.2 : 1);
+        if (held == ModifierKeys.Control && key is Key.OemPlus or Key.Add or Key.OemMinus or Key.Subtract or Key.D0 or Key.NumPad0 && session.PresentedSpreadsheet is null) {
+            SetVisualZoom(key is Key.OemPlus or Key.Add ? visualZoom * 1.2 : key is Key.OemMinus or Key.Subtract ? visualZoom / 1.2 : 1);
             e.Handled = true; return;
         }
-        if (e.Key == Key.Escape && searchPanel.IsVisible) { HideTextSearch(); e.Handled = true; return; }
-        if (e.Key is Key.Space or Key.Escape) {
+        if (previewSearch.IsKeyboardFocusWithin)
+        {
+            if (key == Key.Escape) { HideTextSearch(); e.Handled = true; return; }
+            if (key == Key.F3 && session.PresentedTextViewModel is not null) { FindText(held.HasFlag(ModifierKeys.Shift), focusText: false); e.Handled = true; return; }
+            if (held == ModifierKeys.Control && key == Key.F) { previewSearch.SelectAll(); e.Handled = true; return; }
+            return;
+        }
+        if (key == Key.Escape && searchPanel.IsVisible) { HideTextSearch(); e.Handled = true; return; }
+        if (key is Key.Space or Key.Escape) {
             if (!e.IsRepeat) { if (closing) ReverseClose(); else Close(); }
             e.Handled = true; return;
         }
-        if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F && session.PresentedTextViewModel is not null) { ShowTextSearch(); e.Handled = true; return; }
-        if (e.Key == Key.F3 && session.PresentedTextViewModel is not null) { FindText(Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)); e.Handled = true; return; }
-        if (Keyboard.Modifiers == ModifierKeys.None && e.Key is Key.Up or Key.Down) { RememberTextViewState(); session.HandleKey(e.Key); e.Handled = true; return; }
-        if (Keyboard.Modifiers == ModifierKeys.None && session.HandleKey(e.Key)) { e.Handled = true; return; }
+        if (held == ModifierKeys.Control && key == Key.F && session.PresentedTextViewModel is not null) { ShowTextSearch(); e.Handled = true; return; }
+        if (key == Key.F3 && session.PresentedTextViewModel is not null) { FindText(held.HasFlag(ModifierKeys.Shift)); e.Handled = true; return; }
+        if (held == ModifierKeys.None && key is Key.Up or Key.Down) { RememberTextViewState(); session.HandleKey(key); e.Handled = true; return; }
+        if (held == ModifierKeys.None && session.HandleKey(key)) { e.Handled = true; return; }
         // Selection/copy stay local to the read-only text control; never dispatch the shelf's copy command.
-        if ((textContent.IsKeyboardFocusWithin || ocrText.IsKeyboardFocusWithin || fileLocation.IsKeyboardFocusWithin || previewSearch.IsKeyboardFocusWithin) && Keyboard.Modifiers == ModifierKeys.Control && e.Key is Key.C or Key.A) return;
+        if ((textContent.IsKeyboardFocusWithin || ocrText.IsKeyboardFocusWithin || fileLocation.IsKeyboardFocusWithin || previewSearch.IsKeyboardFocusWithin) && held == ModifierKeys.Control && key is Key.C or Key.A) { if (key == Key.A && textContent.IsKeyboardFocusWithin) PourAll(); return; }
         // A separate top-level window plus this boundary prevents owner shortcuts firing.
-        if (e.Key is not (Key.Tab or Key.Enter or Key.LeftAlt or Key.RightAlt or Key.System)) e.Handled = true;
+        if (key is not (Key.Tab or Key.Enter or Key.LeftAlt or Key.RightAlt or Key.System)) e.Handled = true;
     }
     private bool HandleOcrShortcut(Key key, ModifierKeys modifiers)
     {
@@ -279,12 +321,13 @@ public sealed class PreviewWindow : Window
     {
         if (zoomControls.Visibility != Visibility.Visible) return;
         visualZoom = Math.Clamp(Math.Round(factor, 3), .5, 4);
-        zoomLabel.Text = $"{visualZoom:P0}";
-        double width = Math.Max(240, ActualWidth - 70) * visualZoom;
+        zoomLabel.Text = $"{visualZoom:P0}"; if (Fits) ShowZoom();
+        double width = PictureWidth() * visualZoom;
         image.Width = width; previous.Width = width;
         zoomTimer.Stop(); zoomTimer.Start();
     }
     internal void NavigatePage(int delta) => session.NavigatePage(delta);
+    internal bool ShowRecord(Guid id) => session.ShowRecord(id);
     internal void NavigateFile(int delta) => session.NavigateRecord(delta);
     internal void NavigateTextSegment(int delta) { RememberTextViewState(); session.NavigateTextSegment(delta); }
     internal void ToggleTextWrap()
@@ -304,12 +347,26 @@ public sealed class PreviewWindow : Window
         previewSearch.Focus(); previewSearch.SelectAll();
     }
     internal void HideTextSearch() { searchPanel.Visibility = Visibility.Collapsed; textContent.Focus(); }
-    internal bool FindText(bool backwards, bool restart = false)
+    internal bool FindText(bool backwards, bool restart = false, bool focusText = false)
     {
         if (session.PresentedTextViewModel is not { } view) return false;
         if (!ReferenceEquals(view, displayedTextViewModel)) displayedTextViewModel = view;
         bool found = view.Find(backwards, restart); searchStatus.Text = string.IsNullOrEmpty(view.SearchText) ? "" : found ? "已找到" : "无结果";
-        if (found) { textContent.Focus(); textContent.Select(view.MatchStart, view.MatchLength); textContent.ScrollToLine(Math.Max(0, view.Lines.Starts.TakeWhile(start => start <= view.MatchStart).Count() - 1)); }
+        if (found)
+        {
+            PourAll();
+            if (focusText) textContent.Focus();
+            textContent.Select(view.MatchStart, view.MatchLength);
+            textContent.ScrollToLine(Math.Max(0, view.Lines.Starts.TakeWhile(start => start <= view.MatchStart).Count() - 1));
+            textContent.UpdateLayout();
+            Rect matchRect = textContent.GetRectFromCharacterIndex(view.MatchStart);
+            if (!matchRect.IsEmpty && textContent.IsDescendantOf(pageLayers))
+            {
+                Point location = textContent.TranslatePoint(new Point(0, matchRect.Top), pageLayers);
+                double target = Math.Max(0, location.Y - Math.Max(0, (scroll.ViewportHeight - matchRect.Height) / 2));
+                scroll.ScrollToVerticalOffset(target);
+            }
+        }
         return found;
     }
     private void RememberTextViewState() { if (displayedTextViewModel is { } view && textPanel.IsVisible) view.ScrollOffset = scroll.VerticalOffset; }
@@ -404,7 +461,8 @@ public sealed class PreviewWindow : Window
     private void Update()
     {
         using var timing = PreviewMetrics.Measure("bitmap-submit");
-        if (closing) return;
+        if (closing || holding) return;
+        if (TurnsFirst()) return;
         if (lastRecordIndex != session.Index) { ResetOcrState(); lastRecordIndex = session.Index; visualZoom = 1; zoomTimer.Stop(); RecordChanged?.Invoke(session.Current); }
         title.Text = session.Current.Kind == ClipKind.File && session.Path is { } path ? Path.GetFileName(path) : session.Current.DisplayTitle;
         icon.Item = session.Current; icon.SetResourceReference(RecordTypeIcon.PaletteProperty, "TextBrush");
@@ -412,13 +470,14 @@ public sealed class PreviewWindow : Window
         bool textMode = session.Error is null && PreviewFormatRegistry.FormatOf(session.Current) == PreviewFormat.Text;
         bool sheetMode = session.Error is null && PreviewFormatRegistry.FormatOf(session.Current) == PreviewFormat.Spreadsheet;
         bool imageMode = session.Error is null && PreviewFormatRegistry.FormatOf(session.Current) == PreviewFormat.Image;
-        ocrToggle.Visibility = imageMode ? Visibility.Visible : Visibility.Hidden;
+        Visibility unused = Fits ? Visibility.Collapsed : Visibility.Hidden; if (Fits) { pages.Width = double.NaN; pages.Margin = new(8, 0, 8, 0); pages.Visibility = session.Error is null ? Visibility.Visible : unused; title.Text = string.Join(" ", title.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)); }
+        ocrToggle.Visibility = imageMode ? Visibility.Visible : unused;
         zoomControls.Visibility = session.Error is null && !textMode && !sheetMode && PreviewFormatRegistry.Supports(session.Current) ? Visibility.Visible : Visibility.Collapsed;
         zoomLabel.Text = $"{visualZoom:P0}";
-        searchToggle.Visibility = wrapToggle.Visibility = linesToggle.Visibility = textMode ? Visibility.Visible : Visibility.Hidden;
-        back.Visibility = next.Visibility = textMode ? Visibility.Hidden : Visibility.Visible;
+        searchToggle.Visibility = wrapToggle.Visibility = linesToggle.Visibility = textMode ? Visibility.Visible : unused;
+        back.Visibility = next.Visibility = textMode || Fits && (imageMode || session.Error is not null) ? unused : Visibility.Visible;
         if (!textMode) searchPanel.Visibility = Visibility.Collapsed;
-        if (!session.Loading) pages.Text = session.Error is not null ? "— / —" : session.PresentedSpreadsheet is { } table ? $"{table.SheetIndex + 1} / {table.SheetCount} 工作表" : session.PresentedText is { } textResult ? textResult.IsFile && textResult.IsLarge ? $"第 {textResult.SegmentIndex + 1} 段" : textResult.IsFile ? "文本" : "文字" :
+        if (!session.Loading) pages.Text = session.Error is not null ? "— / —" : session.PresentedSpreadsheet is { } table ? $"{table.SheetIndex + 1} / {table.SheetCount} 工作表" : session.PresentedText is { } textResult ? textResult.IsFile && textResult.IsLarge ? $"第 {textResult.SegmentIndex + 1} 段" : textResult.IsFile || Fits ? "文本" : "文字" :
             session.Presented is { } shown ? PreviewFormatRegistry.FormatOf(session.Current) == PreviewFormat.Image ? "图片" : session.CountFinal ? $"第 {shown.Page + 1} / {session.Count} 页" : $"第 {shown.Page + 1} 页" : "— / —";
         loading.Visibility = session.Loading ? Visibility.Visible : Visibility.Collapsed;
         loadingText.Text = session.LoadingStatus;
@@ -426,10 +485,12 @@ public sealed class PreviewWindow : Window
         skeleton.Visibility = displayed is null && displayedText is null && displayedSpreadsheet is null && session.Loading ? Visibility.Visible : Visibility.Collapsed;
         errorLayer.Visibility = session.Error is null ? Visibility.Collapsed : Visibility.Visible;
         errorText.Text = session.Error?.Message ?? ""; retry.Visibility = session.Error?.Code == "Unsupported" ? Visibility.Collapsed : Visibility.Visible;
+        if (Fits && session.Error is { } problem) ExplainError(problem.Code, problem.Message);
         fileLocation.Text = ActionPath is { } location ? "文件位置：" + location : "";
-        fileLocation.Visibility = session.Error is not null && fileLocation.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        fileLocation.Visibility = session.Error is not null && fileLocation.Text.Length > 0 && (!Fits || session.Error.Code == "MissingFile") ? Visibility.Visible : Visibility.Collapsed;
         warnings.Text = session.PresentedSpreadsheet is { } sh ? "近似预览" + (sh.Truncated ? " · 仅显示前 500 行 / 50 列" : "") + (sh.MissingFormulaCache ? " · 部分公式结果未保存" : "") + (sh.HasUnsupportedLayout ? " · 部分排版未还原" : "") : session.Presented?.IsApproximate == true ? "近似预览" + (session.Presented.Warnings?.Length > 0 ? " · " + string.Join("、", session.Presented.Warnings) : "") : "";
         warnings.Visibility = session.Error is null && !session.Loading && warnings.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (session.Error is not null && !session.Loading) Fit();
         if (session.Error is not null || (session.Loading && session.Presented?.Quality != PreviewQuality.Thumbnail)) return;
         if (session.PresentedSpreadsheet is { } sheet) {
             if (ReferenceEquals(displayedSpreadsheet, sheet)) return;
@@ -437,40 +498,41 @@ public sealed class PreviewWindow : Window
             image.Source = previous.Source = null; image.Visibility = Visibility.Collapsed; textPanel.Visibility = Visibility.Collapsed;
             scroll.Visibility = Visibility.Collapsed; spreadsheet.ItemsSource = sheet.Rows; spreadsheet.Visibility = Visibility.Visible;
             title.Text = Path.GetFileName(session.Path) + " · " + sheet.SheetName;
-            FadeContent(spreadsheet, "spreadsheet-content");
+            Fit(); FadeContent(spreadsheet, "spreadsheet-content");
             return;
         }
         spreadsheet.Visibility = Visibility.Collapsed; scroll.Visibility = Visibility.Visible;
         if (session.PresentedText is { } text) {
             if (ReferenceEquals(displayedText, text) && ReferenceEquals(displayedTextViewModel, session.PresentedTextViewModel)) return;
             scroll.CancelWheelMotion(); image.Visibility = Visibility.Collapsed; image.Source = previous.Source = null; displayed = null; displayedSpreadsheet = null;
-            displayedTextViewModel = session.PresentedTextViewModel; textContent.Text = text.Text; textContent.Visibility = textPanel.Visibility = Visibility.Visible; displayedText = text;
+            displayedTextViewModel = session.PresentedTextViewModel; PourText(text.Text); textContent.Visibility = textPanel.Visibility = Visibility.Visible; displayedText = text;
             textNotice.Text = text.Notice.Length > 0 ? text.Notice : text.Truncated ? "文字较长，快速预览仅显示当前安全范围；原记录内容完整保留。" : text.Text.Length == 0 ? (text.IsFile ? "文件为空。" : "这条文字记录没有内容。") : "";
             textNotice.Visibility = textNotice.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             previousSegment.IsEnabled = text.HasPrevious; nextSegment.IsEnabled = text.HasNext;
             segmentControls.Visibility = text.IsLarge ? Visibility.Visible : Visibility.Collapsed;
             if (displayedTextViewModel is { } view) { ApplyTextOptions(view); UpdateTextButtonState(view); updatingSearch = true; previewSearch.Text = view.SearchText; updatingSearch = false; }
-            Dispatcher.BeginInvoke(new Action(() => scroll.ScrollToVerticalOffset(displayedTextViewModel?.ScrollOffset ?? 0)), DispatcherPriority.Loaded);
-            FadeContent(textPanel, "text-content");
+            Dispatcher.BeginInvoke(new Action(() => { double back = displayedTextViewModel?.ScrollOffset ?? 0; if (back > 0) PourAll(); scroll.ScrollToVerticalOffset(back); }), DispatcherPriority.Loaded);
+            Fit(); FadeContent(textPanel, "text-content");
             return;
         }
         if (session.Presented is not { } page || ReferenceEquals(displayed, page)) return;
         // Only the content changes. Hold the last decoded frame until a valid new page arrives.
         scroll.CancelWheelMotion(); bool changedPage = displayed is null || displayed.DocumentId != page.DocumentId || displayed.Page != page.Page;
-        previous.Source = image.Source; image.Source = page.Image; displayed = page;
-        image.Width = previous.Width = Math.Max(240, ActualWidth - 70) * visualZoom;
+        previous.Source = image.Source; image.Source = page.Image; displayed = page; Know(page);
+        image.Width = previous.Width = PictureWidth() * visualZoom;
         scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Auto;
         if (changedPage) scroll.ScrollToTop();
-        displayedText = null; displayedTextViewModel = null; displayedSpreadsheet = null; textPanel.Visibility = Visibility.Collapsed; textContent.Clear(); image.Visibility = Visibility.Visible;
+        displayedText = null; displayedTextViewModel = null; displayedSpreadsheet = null; textPanel.Visibility = Visibility.Collapsed; PourText(""); image.Visibility = Visibility.Visible; Fit();
         image.Opacity = 0;
-        if (!MotionPolicy.Allows(MotionDomain.Overlay)) { image.Opacity = 1; previous.Source = null; }
+        // On the way in the content is part of the picture and does not fade in once more.
+        if (!MotionPolicy.Allows(MotionDomain.Overlay) || flight is { Landed: false } || glide is { Covering: true }) { MotionDriver.Current.Cancel(image, "image-content"); image.Opacity = 1; previous.Source = null; }
         else MotionDriver.Current.Animate(image, "image-content", 0, 1, MotionTokens.Selection, value => image.Opacity = value,
             () => { if (ReferenceEquals(displayed, page)) previous.Source = null; });
     }
-    private static void FadeContent(UIElement element, string channel)
+    private void FadeContent(UIElement element, string channel)
     {
         MotionDriver.Current.Cancel(element, channel);
-        if (!MotionPolicy.Allows(MotionDomain.Overlay)) { element.Opacity = 1; return; }
+        if (!MotionPolicy.Allows(MotionDomain.Overlay) || flight is { Landed: false } || glide is { Covering: true }) { element.Opacity = 1; return; }
         element.Opacity = .18;
         MotionDriver.Current.Animate(element, channel, element.Opacity, 1, MotionTokens.Selection, value => element.Opacity = value);
     }
@@ -480,7 +542,7 @@ public sealed class PreviewWindow : Window
         lineNumbers.FontFamily = textContent.FontFamily;
         textContent.TextWrapping = view.WordWrap ? TextWrapping.Wrap : TextWrapping.NoWrap;
         scroll.HorizontalScrollBarVisibility = view.WordWrap ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto;
-        lineNumbers.Text = view.Lines.Numbers(view.Result.FirstLineNumber); lineNumbers.Visibility = view.ShowLineNumbers ? Visibility.Visible : Visibility.Collapsed;
+        ShowLineNumbers(view.Lines.Numbers(view.Result.FirstLineNumber)); lineNumbers.Visibility = view.ShowLineNumbers ? Visibility.Visible : Visibility.Collapsed;
     }
     private void UpdateTextButtonState(TextPreviewViewModel view)
     {
@@ -493,32 +555,43 @@ public sealed class PreviewWindow : Window
         string? path = ActionPath;
         if (path is null) return;
         try { var start = new ProcessStartInfo("explorer.exe") { UseShellExecute = true }; start.Arguments = "/select,\"" + Path.GetFullPath(path).Replace("\"", "") + "\""; Process.Start(start); }
-        catch { errorText.Text = "无法在资源管理器中定位此路径。"; errorLayer.Visibility = Visibility.Visible; }
+        catch { errorText.Text = "无法在资源管理器中定位此路径。"; if (Fits) ExplainError("MissingFile", errorText.Text); errorLayer.Visibility = Visibility.Visible; }
     }
     private void OpenDefault() {
-        if (ActionPath is not { } path || (!File.Exists(path) && !Directory.Exists(path))) { errorText.Text = "文件已移动或删除，无法打开。"; errorLayer.Visibility = Visibility.Visible; return; }
+        if (ActionPath is not { } path || (!File.Exists(path) && !Directory.Exists(path))) { errorText.Text = "文件已移动或删除，无法打开。"; if (Fits) ExplainError("MissingFile", errorText.Text); errorLayer.Visibility = Visibility.Visible; return; }
         try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
-        catch { errorText.Text = "默认应用无法打开此文件。"; errorLayer.Visibility = Visibility.Visible; }
+        catch { errorText.Text = "默认应用无法打开此文件。"; if (Fits) ExplainError("NoApp", errorText.Text); errorLayer.Visibility = Visibility.Visible; }
     }
     private void AnimateCard(bool opening, Action? completed = null)
     {
         double opacity = opening ? 1 : 0;
-        double scale = opening ? 1 : .97;
-        double shift = opening ? 0 : 8;
+        double scale = opening ? 1 : MotionTokens.PreviewScale;
+        double shift = opening ? 0 : MotionTokens.PreviewOffset;
+        double scaleX = scale, scaleY = scale, shiftX = 0;
+        if (MotionPolicy.Allows(MotionDomain.Overlay) && RowPose() is { } pose)
+        {
+            bool fresh = opening && !MotionDriver.Current.HasChannels(card) && card.Opacity == 0;
+            // Moving the origin is invisible only while the card is hidden or at rest.
+            if (fresh || !opening && !MotionDriver.Current.HasChannels(card)) card.RenderTransformOrigin = new Point();
+            if (fresh) { cardScale.ScaleX = pose.ScaleX; cardScale.ScaleY = pose.ScaleY; cardShift.X = pose.X; cardShift.Y = pose.Y; }
+            if (!opening && card.RenderTransformOrigin == new Point()) (scaleX, scaleY, shiftX, shift) = pose;
+        }
         if (!MotionPolicy.Allows(MotionDomain.Overlay))
         {
             MotionDriver.Current.Cancel(card);
             TransitionCache.End(card);
-            card.Opacity = opacity; cardScale.ScaleX = cardScale.ScaleY = scale; cardShift.Y = shift;
+            card.Opacity = opacity; cardScale.ScaleX = cardScale.ScaleY = scale; cardShift.X = 0; cardShift.Y = shift;
             completed?.Invoke();
             return;
         }
-        MotionSpec spec = MotionTokens.Preview;
+        MotionSpec spec = opening ? MotionTokens.Preview : MotionTokens.PreviewExit;
         // Compose the card from one bitmap while it moves; the settled card renders live.
         TransitionCache.Begin(card);
         void Settled() { if (!MotionDriver.Current.HasChannels(card)) TransitionCache.End(card); }
-        MotionDriver.Current.Animate(card, "preview-scale-x", cardScale.ScaleX, scale, spec, value => cardScale.ScaleX = value, Settled);
-        MotionDriver.Current.Animate(card, "preview-scale-y", cardScale.ScaleY, scale, spec, value => cardScale.ScaleY = value, Settled);
+        MotionDriver.Current.Animate(card, "preview-scale-x", cardScale.ScaleX, scaleX, spec, value => cardScale.ScaleX = value, Settled);
+        MotionDriver.Current.Animate(card, "preview-scale-y", cardScale.ScaleY, scaleY, spec, value => cardScale.ScaleY = value, Settled);
+        if (cardShift.X != shiftX || MotionDriver.Current.HasChannel(card, "preview-shift-x"))
+            MotionDriver.Current.Animate(card, "preview-shift-x", cardShift.X, shiftX, spec, value => cardShift.X = value, Settled);
         MotionDriver.Current.Animate(card, "preview-shift", cardShift.Y, shift, spec, value => cardShift.Y = value, Settled);
         MotionDriver.Current.Animate(card, "preview-opacity", card.Opacity, opacity, spec, value => card.Opacity = value,
             () => { Settled(); completed?.Invoke(); });
@@ -528,23 +601,39 @@ public sealed class PreviewWindow : Window
         if (!closing || finishedClose) return;
         closing = false;
         closeTransitionVersion++;
-        AnimateCard(true);
+        Update();
+        if (flight is not null) flight.Return(); else AnimateCard(true);
         Focus();
     }
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (finishedClose) return;
         e.Cancel = true; if (closing) return;
+        // Callers awaiting Cleanup after requesting Close must also await the exit
+        // animation and Closed event, not observe the initial CompletedTask.
+        Cleanup = closedAndReleased.Task;
         closing = true; ResetOcrState();
         int version = ++closeTransitionVersion;
-        AnimateCard(false, () => {
+        // A card closed before it has moved finishes at once, while the window is still answering this event and may not close.
+        bool answering = true;
+        holding = false; glide?.Leave();
+        if (flight is not null) { flight.Close(Finish); return; }
+        AnimateCard(false, () => { if (answering) Dispatcher.BeginInvoke(Finish); else Finish(); });
+        answering = false;
+        void Finish()
+        {
             if (!closing || version != closeTransitionVersion) return;
             session.Cancel(); finishedClose = true; Close();
-        });
+        }
+    }
+    private async Task FinishReleaseAsync()
+    {
+        try { await ReleaseAsync(); closedAndReleased.TrySetResult(true); }
+        catch (Exception error) { closedAndReleased.TrySetException(error); throw; }
     }
     private async Task ReleaseAsync() { try { await PendingOcr; } catch (OperationCanceledException) { } await session.DisposeAsync(); displayed = null; displayedText = null; if (ownsCache) cache.Dispose(); }
     internal async Task CloseAndReleaseAsync()
     {
-        MotionDriver.Current.Cancel(card); session.Cancel(); closing = finishedClose = true; Close(); await Cleanup;
+        flight?.Dispose(); MotionDriver.Current.Cancel(card); session.Cancel(); closing = finishedClose = true; Close(); await Cleanup;
     }
 }

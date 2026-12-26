@@ -264,9 +264,10 @@ public static class SmoothnessProbe
             if (settings)
             {
                 var content = (ContentControl)window.FindName("SettingsContent")!;
-                var overlay = (Grid)window.FindName("SettingsOverlay")!;
-                content.Content = new SettingsPanel(window);
-                overlay.Visibility = Visibility.Visible;
+                // Open through the product path: showing the overlay alone leaves the sheet,
+                // its shadow and the scrim at zero opacity, so nothing would be composed.
+                window.OpenSettings();
+                await Task.Delay(700);
                 await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
                 window.UpdateLayout();
                 var settingsScroll = Find<SmoothScrollViewer>(content) ?? throw new InvalidOperationException("No settings scroller");

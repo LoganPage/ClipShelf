@@ -2,6 +2,8 @@ namespace SyncProtocolContract;
 
 internal sealed record SequenceResult(ulong AcceptedThroughSequence, bool Imported, bool Duplicate);
 
+internal sealed record SequenceRecord(Guid OriginDeviceId, ulong Sequence, Guid EventId, string ContentHash);
+
 internal sealed class SequenceState
 {
     private sealed class OriginState
@@ -13,6 +15,27 @@ internal sealed class SequenceState
     }
 
     private readonly Dictionary<Guid, OriginState> origins = [];
+
+    public SequenceState() { }
+
+    // Restore a transport checkpoint without retaining clipboard payloads. The transport
+    // authenticates and atomically persists floors; ordinary v1 Accept rules stay unchanged.
+    public SequenceState(IReadOnlyDictionary<Guid, ulong> watermarks, IEnumerable<SequenceRecord> records)
+    {
+        foreach (var entry in watermarks) origins[entry.Key] = new OriginState { Watermark = entry.Value };
+        foreach (var record in records)
+        {
+            if (!origins.TryGetValue(record.OriginDeviceId, out var state))
+                origins[record.OriginDeviceId] = state = new OriginState();
+            if (record.Sequence == 0 || record.EventId == Guid.Empty || !ContentHash.IsCanonical(record.ContentHash) ||
+                !state.Events.TryAdd(record.EventId, (record.Sequence, record.ContentHash)) ||
+                !state.Sequences.TryAdd(record.Sequence, record.EventId))
+                throw new ProtocolException("sequence_conflict", "Invalid sequence checkpoint.");
+            if (record.Sequence > state.Watermark) state.Pending.Add(record.Sequence);
+        }
+        foreach (var state in origins.Values)
+            while (state.Watermark < ulong.MaxValue && state.Pending.Remove(state.Watermark + 1)) state.Watermark++;
+    }
 
     public SequenceResult Accept(TextEventMessage envelope)
     {

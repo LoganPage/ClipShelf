@@ -50,8 +50,8 @@ internal static class FilePreviewTests
         try {
             string small = Path.Combine(root, "small.pdf"), large = Path.Combine(root, "large.pdf"), unsupported = Path.Combine(root, "other.mp3"), otherUnsupported = Path.Combine(root, "other.zip");
             MakePdf(small, 4); MakePdf(large, 180, 65536); File.WriteAllText(unsupported, "Never parse this as audio"); File.WriteAllText(otherUnsupported, "Never parse this as an archive");
-            foreach (string ext in new[] { ".pdf", ".docx", ".PPTX", ".xlsx", ".xlsm", ".png", ".JPG", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".ico", ".txt", ".md", ".json", ".cs", ".ps1" }) Check(PreviewFormatRegistry.Get("file" + ext) != PreviewFormat.Unsupported, "Allow " + ext);
-            foreach (string ext in new[] { ".doc", ".ppt", ".xls", ".mp3", ".mp4", ".zip", ".docm", ".pptm", ".exe", "" }) Check(PreviewFormatRegistry.Get("file" + ext) == PreviewFormat.Unsupported, "Reject " + ext);
+            foreach (string ext in new[] { ".pdf", ".doc", ".docx", ".ppt", ".PPTX", ".xlsx", ".xlsm", ".png", ".JPG", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".ico", ".txt", ".md", ".json", ".cs", ".ps1" }) Check(PreviewFormatRegistry.Get("file" + ext) != PreviewFormat.Unsupported, "Allow " + ext);
+            foreach (string ext in new[] { ".xls", ".mp3", ".mp4", ".zip", ".docm", ".pptm", ".exe", "" }) Check(PreviewFormatRegistry.Get("file" + ext) == PreviewFormat.Unsupported, "Reject " + ext);
             await SpreadsheetPreviewTests.RunAsync(root, Check);
             await TextImagePreviewTests.RunAsync(root, cache, Check);
             var folder = Item(small); folder.IsDirectory = true; Check(!PreviewFormatRegistry.Supports(folder), "Directories cannot masquerade as PDFs");

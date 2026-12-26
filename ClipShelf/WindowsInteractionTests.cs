@@ -405,7 +405,7 @@ public static class WindowsInteractionTests
                 "Settings omit removed icon choices and retain the single scheme 2 window icon after theme changes");
 
             var recorders = Descendants<TextBox>(settingsPanel).Where(input => input.Tag as string == "ShortcutRecorder").ToArray();
-            Check(recorders.Length == 3, "The settings fixture exposes all three shortcut-recording inputs");
+            Check(recorders.Length == 4, "The settings fixture exposes all four shortcut-recording inputs");
             var presentationSource = PresentationSource.FromVisual(window)
                 ?? throw new InvalidOperationException("The off-screen interaction window has no presentation source.");
             foreach (var recorder in recorders)

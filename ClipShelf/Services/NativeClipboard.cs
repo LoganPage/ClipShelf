@@ -15,12 +15,16 @@ internal static class NativeClipboard
     internal static readonly uint PngFormat = NativeMethods.RegisterClipboardFormat("PNG");
     private static readonly uint ExcludedFormat = NativeMethods.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
     private static readonly uint HistoryFormat = NativeMethods.RegisterClipboardFormat("CanIncludeInClipboardHistory");
+    private static readonly uint CloudFormat = NativeMethods.RegisterClipboardFormat("CanUploadToCloudClipboard");
 
     internal static bool IsExcluded(nint owner)
     {
         if (NativeMethods.IsClipboardFormatAvailable(ExcludedFormat)) return true;
+        // Windows sensitivity markers: content that opts out of history or cloud clipboard is neither recorded nor sent.
         var historyFlag = ReadBytes(owner, HistoryFormat);
-        return historyFlag is { Length: >= 4 } && BitConverter.ToInt32(historyFlag, 0) == 0;
+        if (historyFlag is { Length: >= 4 } && BitConverter.ToInt32(historyFlag, 0) == 0) return true;
+        var cloudFlag = ReadBytes(owner, CloudFormat);
+        return cloudFlag is { Length: >= 4 } && BitConverter.ToInt32(cloudFlag, 0) == 0;
     }
 
     internal static byte[]? ReadBytes(nint owner, uint format)
@@ -59,29 +63,44 @@ internal static class NativeClipboard
         var bits = BitConverter.ToUInt16(dib, 14);
         var compression = BitConverter.ToUInt32(dib, 16);
         var colors = BitConverter.ToUInt32(dib, 32);
-        var paletteCount = colors != 0 ? colors : bits <= 8 ? 1u << bits : 0;
+        var paletteCount = colors != 0 ? colors : bits is > 0 and <= 8 ? 1u << bits : 0;
         var extraMasks = headerSize == 40 ? compression == 3 ? 12 : compression == 6 ? 16 : 0 : 0;
         var offset64 = (long)headerSize + extraMasks + paletteCount * 4L;
         if (offset64 >= dib.Length) return null;
         var offset = (int)offset64;
 
-        // WPF's generic Clipboard.GetImage can discard alpha. Honor explicit BGRA masks ourselves.
-        if (headerSize >= 56 && bits == 32 && compression is 3 or 6 &&
-            BitConverter.ToUInt32(dib, 40) == 0x00ff0000 && BitConverter.ToUInt32(dib, 44) == 0x0000ff00 &&
-            BitConverter.ToUInt32(dib, 48) == 0x000000ff && BitConverter.ToUInt32(dib, 52) == 0xff000000)
+        // WPF's generic Clipboard.GetImage can discard alpha. Honor explicit BGRA masks ourselves,
+        // including BITMAPINFOHEADER + BI_ALPHABITFIELDS (headerSize == 40, compression == 6) and
+        // 32-bit V4/V5 BI_RGB bitmaps that carry a non-zero alpha channel.
+        bool hasExplicitBgraMasks = bits == 32 && dib.Length >= 56 &&
+            ((headerSize >= 56 || (headerSize == 40 && compression == 6)) && compression is 3 or 6
+                && BitConverter.ToUInt32(dib, 40) == 0x00ff0000 && BitConverter.ToUInt32(dib, 44) == 0x0000ff00
+                && BitConverter.ToUInt32(dib, 48) == 0x000000ff && BitConverter.ToUInt32(dib, 52) == 0xff000000);
+        bool hasV4V5RgbAlpha = bits == 32 && headerSize >= 108 && compression == 0 && dib.Length >= 56
+            && BitConverter.ToUInt32(dib, 52) == 0xff000000;
+        if (hasExplicitBgraMasks || hasV4V5RgbAlpha)
         {
             var required = (long)width * 4 * height;
             if (required > dib.Length - offset || required > int.MaxValue) return null;
             var stride = width * 4;
             var pixels = new byte[(int)required];
+            bool anyAlpha = hasExplicitBgraMasks;
             for (var row = 0; row < height; row++)
             {
                 var sourceRow = signedHeight < 0 ? row : height - row - 1;
                 Buffer.BlockCopy(dib, offset + sourceRow * stride, pixels, row * stride, stride);
             }
-            var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
-            image.Freeze();
-            return image;
+            if (!anyAlpha)
+            {
+                for (int i = 3; i < pixels.Length; i += 4)
+                    if (pixels[i] != 0) { anyAlpha = true; break; }
+            }
+            if (anyAlpha)
+            {
+                var image = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, pixels, stride);
+                image.Freeze();
+                return image;
+            }
         }
 
         // DIB is a BMP without its 14-byte file header; WIC handles palette and legacy formats.
@@ -184,6 +203,10 @@ internal static class NativeClipboard
         }
     }
 
+    internal static bool IsPngBytes(byte[] bytes) =>
+        bytes.Length >= 8 && bytes[0] == 0x89 && bytes[1] == 0x50 && bytes[2] == 0x4E && bytes[3] == 0x47
+        && bytes[4] == 0x0D && bytes[5] == 0x0A && bytes[6] == 0x1A && bytes[7] == 0x0A;
+
     internal static BitmapSource DecodeImage(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes, false);
@@ -191,6 +214,18 @@ internal static class NativeClipboard
         var image = decoder.Frames[0];
         image.Freeze();
         return image;
+    }
+
+    internal static bool IsDecodablePng(byte[] bytes)
+    {
+        if (!IsPngBytes(bytes)) return false;
+        try
+        {
+            using var stream = new MemoryStream(bytes, false);
+            var decoder = new PngBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            return decoder.Frames.Count > 0 && decoder.Frames[0].PixelWidth > 0 && decoder.Frames[0].PixelHeight > 0;
+        }
+        catch (Exception ex) when (ex is IOException or FormatException or NotSupportedException or ArgumentException) { return false; }
     }
 
     internal static byte[] EncodePng(BitmapSource image)

@@ -1,0 +1,325 @@
+{
+  "securityProtocolVersion": 1,
+  "status": "draft-1",
+  "generatedAtUtc": "2026-10-09T00:00:00.000Z",
+  "referenceValidatorVersion": "1.1.0",
+  "algorithms": [
+    "P-256-ECDSA-P1363",
+    "P-256-ECDH-X963",
+    "HKDF-SHA256",
+    "AES-256-GCM"
+  ],
+  "limits": {
+    "pairingLifetimeSeconds": 120,
+    "maxConcurrentPairingsGlobal": 3,
+    "maxFailedAttemptsPerPeer": 5,
+    "cooldownSeconds": 600,
+    "maxSecureFramePlaintextBytes": 1200000
+  },
+  "files": [
+    {
+      "path": "fixtures/invalid/aad-tampered.json",
+      "sha256": "ea220eb20bd1c425b71c777651bc8ca1739e1e9df133529c0b32e8a2bbe0521a"
+    },
+    {
+      "path": "fixtures/invalid/base64url-padding.json",
+      "sha256": "0ceab73a55d675b1216c4ddbcb6ca7156786e2cce9b6b7f01e94ae645567b787"
+    },
+    {
+      "path": "fixtures/invalid/ciphertext-tampered.json",
+      "sha256": "7e0d73bda5599f9696eb03d376674e876e86d2202a2805a743cb5af39b4245dc"
+    },
+    {
+      "path": "fixtures/invalid/confirmation-mac-invalid.json",
+      "sha256": "f60da01708c60412c3a5d4afcaaecbcdb52f616e5cb89ffc25ac11b76ea4d461"
+    },
+    {
+      "path": "fixtures/invalid/confirmation-out-of-order.json",
+      "sha256": "15dccb7a4b4c5ea87b69ca7730d478e42c87f27c22d512b2479de7948030c510"
+    },
+    {
+      "path": "fixtures/invalid/confirmation-role-invalid.json",
+      "sha256": "fded880f247f69430fe9e3cee39eaf16b1a77aabf57ef330ec4fee3948ff8ad8"
+    },
+    {
+      "path": "fixtures/invalid/counter-backward.json",
+      "sha256": "6c87c5a387a75a9f56281cb123776357c05ff3232a29beff9999ef093924298a"
+    },
+    {
+      "path": "fixtures/invalid/counter-duplicate.json",
+      "sha256": "8b92cb3e06dc271148ec193f707d4c50f41361189697eda492cba18bf96b8e99"
+    },
+    {
+      "path": "fixtures/invalid/counter-leading-zero.json",
+      "sha256": "8d9a523c7e6d0895f67b42e8e3fa20354893cc0523108c71c256f6ddf2fcb870"
+    },
+    {
+      "path": "fixtures/invalid/counter-negative.json",
+      "sha256": "65abe8faba9df2e6fd6717549b452678791dbdbb4e4e686257a060c4a0e2e68a"
+    },
+    {
+      "path": "fixtures/invalid/counter-overflow.json",
+      "sha256": "0a8f95d6316292d87ccc5c0b199dd9f605a7e017623f9c3bfcba8ae9f85621bf"
+    },
+    {
+      "path": "fixtures/invalid/counter-too-large.json",
+      "sha256": "50ca72ed0cb2189f79c09ec56195c8449e721c039ff7c5fd62ea4a9f72ef009e"
+    },
+    {
+      "path": "fixtures/invalid/counter-zero.json",
+      "sha256": "fa477dc260ef694f8893d2a10bedc673958e808206deed8ee06a446ec9903e52"
+    },
+    {
+      "path": "fixtures/invalid/duplicate-confirmation.json",
+      "sha256": "0eb8f5a4a4755e85cb9150fcd96233d5b54acbdb8b83f3b31fce840767b39f8d"
+    },
+    {
+      "path": "fixtures/invalid/duplicate-pairing-offer.json",
+      "sha256": "1ca2012d597e9289012e7e187a85610cc3f9c663860098e91c57da1fb4fc1066"
+    },
+    {
+      "path": "fixtures/invalid/ephemeral-public-key-modified.json",
+      "sha256": "91f2b3cc1fda44435d193f0e51fed2b68c99e5801321bdd0ed42b12ef02cf957"
+    },
+    {
+      "path": "fixtures/invalid/id-length.json",
+      "sha256": "33018de7806e721793e6c1f931192ba0e39ef8af60e02a0bbdfbafc67d428ce2"
+    },
+    {
+      "path": "fixtures/invalid/identity-corrupt-with-trust.json",
+      "sha256": "57769b3f224e0ba340f0efa368f6fe877b6e453d3cd74ccb7d14355c394b04f4"
+    },
+    {
+      "path": "fixtures/invalid/identity-public-key-changed.json",
+      "sha256": "0eb5df988d43d9f78a2f4eaf5997d1bd389c5f0b8bf9a4731bfe96b854dd49e7"
+    },
+    {
+      "path": "fixtures/invalid/identity-signature-invalid.json",
+      "sha256": "a7cc306facdbd15c1e81ef131fea1b4c30c8c014d7390eb334a0a12735f1db80"
+    },
+    {
+      "path": "fixtures/invalid/invalid-p256-point.json",
+      "sha256": "7287666bc12b1baf83a7d5b42381bfd82b3f4f4c7fe0812313d6bbd677d5e953"
+    },
+    {
+      "path": "fixtures/invalid/nonce-length.json",
+      "sha256": "82007f5e49b704e0df31f1b039453bdf47e9091f5d88ba0de4b80d47f177a03b"
+    },
+    {
+      "path": "fixtures/invalid/nonce-modified.json",
+      "sha256": "0055ca04ed9e53086532bc18446deeef60d216667490cb4727f8b2ff64570a5e"
+    },
+    {
+      "path": "fixtures/invalid/old-session-replay.json",
+      "sha256": "db4946f7d770242d7c7cf4120340792112dc7a6ccfb0c5f996d00a1813149f99"
+    },
+    {
+      "path": "fixtures/invalid/pairing-expired.json",
+      "sha256": "7a894d0245e2ec52f457f3f2148b5f6ba084ba0ae12433048d5e2a7e27dc8798"
+    },
+    {
+      "path": "fixtures/invalid/pairing-limit.json",
+      "sha256": "a670a6e2553107a0fda8ac79266764dec6f1ab4f73844a34623445e208a97b48"
+    },
+    {
+      "path": "fixtures/invalid/pairing-rate-limited.json",
+      "sha256": "3c0dbcb371f730624dd93cd9cdb573cf5efeb45d7ec17d47c6b814d6dc519cfd"
+    },
+    {
+      "path": "fixtures/invalid/public-key-length.json",
+      "sha256": "e90dbf1291cb1be863a55ab567929ec2dcc37a03b94f375374eba62b10a0fcba"
+    },
+    {
+      "path": "fixtures/invalid/revoked-peer.json",
+      "sha256": "a3e2adaf42309dfffcc42f37412828367b25ef9aec0a11241b10b0c353dd0865"
+    },
+    {
+      "path": "fixtures/invalid/session-finalize-out-of-order.json",
+      "sha256": "67674af3fb500ff08d85fb70ebfebcbf2a45c292bed9ed0c7cabbbd7d86ecaed"
+    },
+    {
+      "path": "fixtures/invalid/session-response-out-of-order.json",
+      "sha256": "b46d6b39bba5dc2ab453fb9e69a135a8f5b742fe22a12a9bea0622805e841ef8"
+    },
+    {
+      "path": "fixtures/invalid/session-signature-invalid.json",
+      "sha256": "eb2cbc0303cc4770fbbce0a19dbef49aed930665e8e7a8f577b296ed152e696b"
+    },
+    {
+      "path": "fixtures/invalid/signature-length.json",
+      "sha256": "2a8ef13c8a05530b8d9fb195995c1af3fbcd32b2eebd7e8f606270014081ac1b"
+    },
+    {
+      "path": "fixtures/invalid/sync-version-downgrade.json",
+      "sha256": "21f9d83a217f423d9e1e1275508e9ae173ae3b2ce7282f70f6cf7311344f7e30"
+    },
+    {
+      "path": "fixtures/invalid/tag-length.json",
+      "sha256": "bf7959f705074228a5191d8cfe233ea52349dfe0bc346e091e785da297771cac"
+    },
+    {
+      "path": "fixtures/invalid/tag-tampered.json",
+      "sha256": "dea5dd9505b84b072e3147ca8a54d55ec83be3eaafc1a4b0bbe20a2b8a65d5fd"
+    },
+    {
+      "path": "fixtures/invalid/transcript-field-modified.json",
+      "sha256": "775a7fc034ddf8e34f9bf0a130ce6635a13053153a5e9dfa1efea5fb657a3d4f"
+    },
+    {
+      "path": "fixtures/invalid/unexpected-property.json",
+      "sha256": "a89e847ed21e36314e2accbb2cd1bf19b3ee890e4a671e7c915fbb7ea6859a9a"
+    },
+    {
+      "path": "fixtures/invalid/unpaired-peer.json",
+      "sha256": "ebb8787330859575d51d6e97a45811a92f0a8bae87bcfc8a9033607267fdba62"
+    },
+    {
+      "path": "fixtures/invalid/user-rejected-then-confirm.json",
+      "sha256": "eb4cae110a71d588e33aef2303425a641c890d3603981436b7425586bf363b17"
+    },
+    {
+      "path": "fixtures/invalid/uuid-not-v4.json",
+      "sha256": "52d5fa3fbfb78bf20c18993b65e93afb42d0c2cbcd06d6b00e36636a1dd6ff4d"
+    },
+    {
+      "path": "fixtures/invalid/uuid-uppercase.json",
+      "sha256": "171b018a4256ea69b8b0b4835250c84b86f4cb49b0137b3eb8e21e865ad27828"
+    },
+    {
+      "path": "fixtures/invalid/uuid-zero.json",
+      "sha256": "1795d8412dc452d808bc2bbeb02727724a1cd3b417e914d233c7944b97331531"
+    },
+    {
+      "path": "fixtures/invalid/version-downgrade.json",
+      "sha256": "3159f7d7f2e53ce98a5b29a33e853ad7b685824856b642194c2d749b1d26227b"
+    },
+    {
+      "path": "fixtures/invalid/wrong-direction-initiator.json",
+      "sha256": "a2158bf986c7976a635a0e970becd1f400fc475d295088fb17e0b438ff8e1329"
+    },
+    {
+      "path": "fixtures/invalid/wrong-direction.json",
+      "sha256": "021452a2952916ba2b1d395e2051756f20a39156678e5af992aaaaca42fa9b30"
+    },
+    {
+      "path": "fixtures/invalid/wrong-local-device-id.json",
+      "sha256": "bf61685586f428d61d928ad9800b3a1a1e59fb64321a0411ee76d2811f2f78e4"
+    },
+    {
+      "path": "fixtures/invalid/wrong-peer-device-id.json",
+      "sha256": "65d2017d751522a45ba174b6e6d0d4e1a573033209cc773794d1a7041788fa02"
+    },
+    {
+      "path": "fixtures/invalid/wrong-role.json",
+      "sha256": "7fbba68e612fd382eb204c8c70b50bebb90bc48e05d07291ef44bf2156336625"
+    },
+    {
+      "path": "fixtures/invalid/wrong-session.json",
+      "sha256": "44b8ee40c268368822580dcc03add535884d0ed41bcfca71b508e5d7b00f2d83"
+    },
+    {
+      "path": "fixtures/valid/counter-forward.json",
+      "sha256": "abef743f6cf80fd466044eefdf50dd178d710c00d85b388270537c1064616837"
+    },
+    {
+      "path": "fixtures/valid/pairing-cancel.json",
+      "sha256": "e165a960582c84fc297074a1823aeedb488fb9b7e131071dbee3137c0e1df451"
+    },
+    {
+      "path": "fixtures/valid/pairing-complete.json",
+      "sha256": "27d0c1e9c194ba94189eb0491f8e8de444b943fbcf2e68a6b16e490a4d379201"
+    },
+    {
+      "path": "fixtures/valid/pairing-failure-new-attempt.json",
+      "sha256": "1a882799a5ddb5602fac4032c79ea7f8a5bc98bc5561cc88445bbd337d8be312"
+    },
+    {
+      "path": "fixtures/valid/pairing-offer.json",
+      "sha256": "75924777d17a94d64a41312a1a30f5b6310be052c4696352c698e88ebf8029ee"
+    },
+    {
+      "path": "fixtures/valid/pairing-response.json",
+      "sha256": "6547f91e0239aa15f8caa66104abddea90b8868abbe165363e8e016cfd5b0936"
+    },
+    {
+      "path": "fixtures/valid/protocol-error.json",
+      "sha256": "1463a2c2c6bdeee143395d42ea33740616f270a1088ac72103fdbdb36820222f"
+    },
+    {
+      "path": "fixtures/valid/secure-frame-reverse.json",
+      "sha256": "81350bd44d665e4e03884a1436275f80b62826f26d829b3a55140ffc9b15f99d"
+    },
+    {
+      "path": "fixtures/valid/secure-frame.json",
+      "sha256": "4cb753b77c0352b5e0c96ece5f0e175ccde50b27b135be680fccbfe6e3ed54d3"
+    },
+    {
+      "path": "fixtures/valid/session-established.json",
+      "sha256": "d59a358a018e9d8fcde5d26eeba637b40f2872b96e0bbb6fc6cab6473d091a62"
+    },
+    {
+      "path": "fixtures/valid/session-failure-new-reconnect.json",
+      "sha256": "9bb3e9e0712905937be55123ad301a149bef0daaa8988f9da70bb78a5be4e60d"
+    },
+    {
+      "path": "fixtures/valid/session-offer.json",
+      "sha256": "c45fbccf4c1b0c46049ccc49a773566a2c60e0acc5108aa8715b4aac66a2e353"
+    },
+    {
+      "path": "fixtures/valid/session-response.json",
+      "sha256": "29fefda4a6820d8536ef67b2fc19e29709f0da249bb33e8d76af4598fc393ca3"
+    },
+    {
+      "path": "fixtures/valid/single-confirmation.json",
+      "sha256": "d9d64f945f81cad05804fb25394f3867340b218f52bd2327e7ee42dff9a5d51f"
+    },
+    {
+      "path": "schema/envelope.schema.json",
+      "sha256": "62de28f2fb6d43cf830bcbc2e0356946d7ad3e7805a45e9f0e5d3af366bd218c"
+    },
+    {
+      "path": "schema/error.schema.json",
+      "sha256": "d532b975005646c3e4abb229ff7eb913400c06adf33271ca9aba23540414bf16"
+    },
+    {
+      "path": "schema/pairing-cancel.schema.json",
+      "sha256": "e5b97b22e34650dd99c08d898c308ac2cbcb445ce3bb82f304c68049ca50fa8c"
+    },
+    {
+      "path": "schema/pairing-confirmation.schema.json",
+      "sha256": "4bd9dcd8acd22e0d68b19ec5122103f1366a31b335f74ce851fb0599e5ca8fc1"
+    },
+    {
+      "path": "schema/pairing-offer.schema.json",
+      "sha256": "a1b367367b8c400f3f09b2421533d133796c75d3a6c4a3fb700c529a7311e10f"
+    },
+    {
+      "path": "schema/pairing-response.schema.json",
+      "sha256": "2aa0c3c40f9c4dbe5bfe41241c8d2ad8858eba63bfcaa8cc4635d145c1be8614"
+    },
+    {
+      "path": "schema/secure-frame.schema.json",
+      "sha256": "3227a7b43c2c7f227c19c3d156e647f3381a7bc82fe60a5f37eec1bf0977bd98"
+    },
+    {
+      "path": "schema/session-finalize.schema.json",
+      "sha256": "49992a89c30fa948069b97b8c50d3d62abf5e487d19d7bb60b02725bc70186a5"
+    },
+    {
+      "path": "schema/session-offer.schema.json",
+      "sha256": "da11d8886f9b5203afc375de9762b2d76d671b26b327e25a1e9043e21f4f4fe2"
+    },
+    {
+      "path": "schema/session-response.schema.json",
+      "sha256": "09235cc7c04e8a480d503c4325818e3f14a13a73dc8d2f905ae72a791b1f86ee"
+    },
+    {
+      "path": "vectors/pairing-session-vector.json",
+      "sha256": "0b833b146c8e88db266008913e2b06eceb9ddb33cfa0f47ffc3fa08cf97c4a08"
+    },
+    {
+      "path": "vectors/test-key-material.json",
+      "sha256": "776188130a265e620ae6169c0199d05641a6ffa84b9efc77af67c75062619451"
+    }
+  ]
+}

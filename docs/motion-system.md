@@ -76,6 +76,48 @@ animation.
 The switches are runtime diagnostics only and do not change persisted settings
 or history formats.
 
+## Motion sets
+
+A normal launch uses the "bold" set. `--motion-profile=shipped` (the motion up to
+1.6.0) or `=fluid` selects another one. Test runs without `--lab` keep the classic
+window and motion they were written for (`RuntimeFeatureSwitches.ClassicFixture`);
+add `--lab` to run a suite on the panel layout.
+
+- High-frequency feedback (hover, selection fade) stays critically damped.
+  Only spatial roles (press release, toggle knob, pin, preview, inserted rows)
+  get a small overshoot. Exits are faster than entrances.
+- Rows entering together are staggered by 16 ms each, at most 128 ms in all.
+  `MotionDriver.Animate(delay:)` holds the start value; a new target drops the
+  wait.
+- Removed rows slide sideways, the selected row's accent bar grows, and the
+  toast lifts in and fades out. The shipped toast still switches at once.
+- The edge-docked window slide, theme transition and wheel physics are shared by
+  all sets. Settings content is not animated piece by piece, because that would
+  re-rasterize the sheet's transition bitmap on every frame.
+- A third set, "bold", is the released one. Settings push in as a full
+  page while the shelf recedes, the preview card grows out of the selected row
+  and returns to it, a type filter change pages the list in the indicator's
+  direction, deleted rows leave across their full width, and presses, toggles
+  and staggering (40 ms a row, at most 320 ms) are larger. The preview window
+  itself still opens at once; only the card inside it moves.
+- The lab panel switches between the three sets and slows motion to 0.5x or 0.2x.
+  `MotionDemoWindow` plays each interaction with the app's own motion code on
+  in-memory samples. `--lab --motion-demo` opens the demo at launch.
+
+`--motion-demo-test <dir>` checks the isolation, the settling times and every
+scene. Run it through `tests/run-isolated-windows-tests.py`.
+
+## Panel layout
+
+`MainWindow.PanelLayout.cs` rearranges the main window into a 400 x 560 panel with
+44 DIP one-line rows and a footer for the selection actions. `RowHeight` and the
+`HistoryRowHeight` resource must stay equal: scrolling, paging and drag selection
+are computed from it. `--layout=classic` brings the earlier window back;
+`--lab --no-lab-window` starts the dev build without the lab panel.
+
+`PanelMotion` covers what only this layout has: row actions slide in over the time,
+footer buttons rise one after another, and rows arrive in turn when the window opens.
+
 ## Adding motion
 
 1. Choose an existing semantic token. Add a token only when the interaction has
@@ -96,3 +138,16 @@ as shared indicators, grouped presence changes and semantic visual tokens. It is
 GPL-3.0 and uses a different React/Tauri stack. No TieZ source code, CSS,
 assets, icons, copy or identifiable implementation was copied, translated or
 adapted into ClipShelf; this WPF implementation is independent.
+
+## Panel looks
+
+`AppSettings.PanelStyle` is `Quiet`, `Cards` or `Command` (`PanelLook.cs`). `MainWindow.ApplyPanelStyle` switches
+between them in the open window: it sets the layout resources, `PanelRowHeight` with the `HistoryRowHeight` resource, and
+the matching row template. Rows keep one uniform height within a look, because scrolling, paging and drag selection
+are computed from it. Settings use the same colours and open as a category list with one page per category
+(`SettingsPanel.Pages.cs`); the classic window keeps its single page. A new settings section must be given a page in
+`BuildPages`, which throws otherwise.
+
+The fluid and bold sets never use `TransitionCache`: a cached preview card moved that far kills WPF's render thread on a
+composited desktop (`UCEERR_RENDERTHREADFAILURE`, 0x88980406). Check changes to preview or sheet motion with
+`python tests/run-composited-preview-test.py <exe> <outdir> --lab`; the isolated runner does not show this failure.

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipshelf.dev/schema/sync-security/v1/pairing-response.schema.json",
+  "allOf": [
+    { "$ref": "envelope.schema.json#/$defs/base" },
+    { "type": "object", "properties": {
+      "securityProtocolVersion": { "const": 1 }, "messageType": { "const": "pairingResponse" }, "messageId": { "$ref": "envelope.schema.json#/$defs/uuidV4" }, "sentAtUtc": { "type": "string" },
+      "body": { "type": "object", "required": ["syncProtocolVersion", "pairingId", "initiatorDeviceId", "responderDeviceId", "initiatorRole", "responderRole", "initiatorIdentityPublicKey", "responderIdentityPublicKey", "initiatorEphemeralPublicKey", "responderEphemeralPublicKey", "initiatorNonce", "responderNonce", "responderSignature"], "properties": {
+        "syncProtocolVersion": { "const": 1 }, "pairingId": { "$ref": "envelope.schema.json#/$defs/base64url16" }, "initiatorDeviceId": { "$ref": "envelope.schema.json#/$defs/uuidV4" }, "responderDeviceId": { "$ref": "envelope.schema.json#/$defs/uuidV4" },
+        "initiatorRole": { "const": "initiator" }, "responderRole": { "const": "responder" }, "initiatorIdentityPublicKey": { "$ref": "envelope.schema.json#/$defs/p256PublicKey" }, "responderIdentityPublicKey": { "$ref": "envelope.schema.json#/$defs/p256PublicKey" },
+        "initiatorEphemeralPublicKey": { "$ref": "envelope.schema.json#/$defs/p256PublicKey" }, "responderEphemeralPublicKey": { "$ref": "envelope.schema.json#/$defs/p256PublicKey" }, "initiatorNonce": { "$ref": "envelope.schema.json#/$defs/base64url32" }, "responderNonce": { "$ref": "envelope.schema.json#/$defs/base64url32" }, "responderSignature": { "$ref": "envelope.schema.json#/$defs/p1363Signature" }
+      }, "additionalProperties": false }
+    }, "unevaluatedProperties": false }
+  ]
+}

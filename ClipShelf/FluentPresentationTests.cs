@@ -45,14 +45,20 @@ public static class FluentPresentationTests
             var primaryToolbar = (StackPanel)window.FindName("PrimaryToolbar");
             var captionButtons = (StackPanel)window.FindName("CaptionButtonsPanel");
             var alwaysOnTop = (Button)window.FindName("AlwaysOnTopButton");
-            var windowTitle = (TextBlock)window.FindName("WindowTitleText");
+            var headerVersion = (TextBlock)window.FindName("HeaderVersionText");
             var filterAll = (Button)window.FindName("FilterAllButton");
             var filterText = (Button)window.FindName("FilterTextButton");
             Check(window.Integration is null, "Presentation fixture never connects to the user's clipboard");
-            Check(windowTitle.Text == $"ClipShelf {WindowsUpdateService.CurrentVersion}" && window.Title == windowTitle.Text,
-                "Window caption and centered title expose the running three-part version");
-            Check(ReferenceEquals(alwaysOnTop.Parent, captionButtons) && captionButtons.Children.IndexOf(alwaysOnTop) == 0,
-                "Always-on-top is the first caption action, immediately before minimize");
+            Check(headerVersion.Text == WindowsUpdateService.CurrentVersion.ToString() && window.Title == $"ClipShelf {WindowsUpdateService.CurrentVersion}",
+                "Window caption and the header expose the running three-part version");
+            // The edge-dock pin is a contextual caption action placed before always-on-top; it is
+            // collapsed unless the shelf is edge-docked, so always-on-top stays the first visible one.
+            int alwaysOnTopIndex = captionButtons.Children.IndexOf(alwaysOnTop);
+            var dockPin = (Button)window.FindName("DockPinButton");
+            Check(ReferenceEquals(alwaysOnTop.Parent, captionButtons)
+                && captionButtons.Children.Cast<UIElement>().Take(alwaysOnTopIndex).All(e => ReferenceEquals(e, dockPin) && e.Visibility == Visibility.Collapsed)
+                && captionButtons.Children[alwaysOnTopIndex + 1] is Button { ToolTip: "最小化" },
+                "Always-on-top is the first visible caption action, immediately before minimize");
             Check(!primaryToolbar.Children.Contains(alwaysOnTop), "Record actions no longer contain the window-level always-on-top toggle");
             Check(store.Items.Count == 6 && store.Items.Select(item => item.Kind).Distinct().Count() == 3,
                 "Presentation fixture contains only six independently generated text/file/image records");
@@ -69,29 +75,26 @@ public static class FluentPresentationTests
                 filterAll.ApplyTemplate(); filterText.ApplyTemplate();
                 Check(typeFilterBar.Padding == new Thickness(0)
                     && typeFilterBar.Background is SolidColorBrush groupingSurface
-                    && window.FindResource("ActionBrush") is SolidColorBrush action
-                    && groupingSurface.Color == action.Color,
-                    $"{theme}: type filters share the ActionBrush grouping surface without a padded border ring");
-                Check(filterAll.Tag?.ToString() == "Selected" && filterAll.BorderThickness == new Thickness(1)
-                    && filterAll.BorderBrush is SolidColorBrush selectedBorder && selectedBorder.Color == hairline,
-                    $"{theme}: selected type filter uses the shared one-DIP hairline");
-                Check(TemplateBorder(filterAll) is Border selectedSurface
-                    && selectedSurface.BorderThickness == new Thickness(1)
-                    && selectedSurface.BorderBrush is SolidColorBrush renderedBorder && renderedBorder.Color == hairline,
-                    $"{theme}: SoftButton template renders the selected type-filter border");
+                    && window.FindResource("FilterBarBrush") is SolidColorBrush bar
+                    && groupingSurface.Color == bar.Color,
+                    $"{theme}: type filters share the FilterBarBrush grouping surface without a padded border ring");
+                Check(filterAll.Tag?.ToString() == "Selected" && filterAll.BorderBrush is SolidColorBrush selectedBorder && selectedBorder.Color.A == 0,
+                    $"{theme}: selected type filter draws no hairline; the sliding pill marks it");
+                Check(window.FindName("TypeFilterSelectionSurface") is Border pill && ReferenceEquals(pill.Background, window.FindResource("FilterPillBrush")),
+                    $"{theme}: the sliding selection pill uses the filter pill surface");
                 Check(filterAll.Template.Triggers.OfType<Trigger>().Any(trigger => trigger.Property == FrameworkElement.TagProperty
                     && Equals(trigger.Value, "Selected") && trigger.Setters.OfType<Setter>().Any(setter => setter.TargetName == "bd"
                         && setter.Property == Border.BackgroundProperty)),
                     $"{theme}: selected type filter surface overrides the generic hover background");
                 Check(filterText.Tag is null && filterText.BorderThickness == new Thickness(0),
                     $"{theme}: unselected type filters remain borderless");
-                Check(window.FindResource("ControlCorners") is CornerRadius controlCorners && controlCorners == new CornerRadius(4),
-                    $"{theme}: global control corner token is 4 DIP");
+                Check(window.FindResource("ControlCorners") is CornerRadius controlCorners && controlCorners == new CornerRadius(8),
+                    $"{theme}: global control corner token is 8 DIP");
                 Check(window.FindResource("OverlayCorners") is CornerRadius overlayCorners && overlayCorners == new CornerRadius(8),
                     $"{theme}: global overlay corner token is 8 DIP");
                 Check(window.FindResource("SquareCorners") is CornerRadius squareCorners && squareCorners == new CornerRadius(0),
                     $"{theme}: global seamless corner token is 0 DIP");
-                CheckFocusTemplate("KeyboardFocusVisual", 4, theme, Check);
+                CheckFocusTemplate("KeyboardFocusVisual", 8, theme, Check);
                 CheckRowFocusTemplate(theme, Check);
                 foreach (double width in new[] { 680.0, 1200.0 })
                 {
@@ -105,7 +108,11 @@ public static class FluentPresentationTests
                     Check(badgeBounds.Left > 0 && badgeBounds.Right < searchBorder.ActualWidth && badgeBounds.Top > 0 && badgeBounds.Bottom < searchBorder.ActualHeight,
                         $"{theme}/{width}: selection badge belongs inside the search surface");
                     Check(search.ActualWidth > 250, $"{theme}/{width}: the search input retains useful width");
+                    // The bar's glass rim is drawn around its segments, so they fill its inner area.
                     var filterBounds = typeFilterBar.TransformToAncestor(typeFilterRow).TransformBounds(new Rect(typeFilterBar.RenderSize));
+                    var rim = typeFilterBar.BorderThickness;
+                    filterBounds = new Rect(filterBounds.Left + rim.Left, filterBounds.Top + rim.Top,
+                        Math.Max(0, filterBounds.Width - rim.Left - rim.Right), Math.Max(0, filterBounds.Height - rim.Top - rim.Bottom));
                     var selectedBounds = filterAll.TransformToAncestor(typeFilterRow).TransformBounds(new Rect(filterAll.RenderSize));
                     Check(Math.Abs(selectedBounds.Top - filterBounds.Top) < 0.1
                         && Math.Abs(selectedBounds.Bottom - filterBounds.Bottom) < 0.1
@@ -119,17 +126,17 @@ public static class FluentPresentationTests
                     Check(window.FindName("StatusText") is null, $"{theme}/{width}: the obsolete resident status line is absent");
                     var headerPanel = (StackPanel)window.FindName("HeaderPanel");
                     var titleBlock = (Grid)headerPanel.Children[0];
-                    var listHost = (Grid)((Grid)headerPanel.Parent).Children.Cast<UIElement>().First(element => Grid.GetRow(element) == 1);
+                    var listHost = (Grid)window.FindName("HistoryHost");
                     var titleBounds = titleBlock.TransformToAncestor((Visual)headerPanel.Parent).TransformBounds(new Rect(titleBlock.RenderSize));
                     var searchBounds = searchBorder.TransformToAncestor((Visual)headerPanel.Parent).TransformBounds(new Rect(searchBorder.RenderSize));
                     var typeBounds = typeFilterRow.TransformToAncestor((Visual)headerPanel.Parent).TransformBounds(new Rect(typeFilterRow.RenderSize));
                     var listBounds = listHost.TransformToAncestor((Visual)headerPanel.Parent).TransformBounds(new Rect(listHost.RenderSize));
                     var gaps = new[] { searchBounds.Top - titleBounds.Bottom, typeBounds.Top - searchBounds.Bottom, listBounds.Top - typeBounds.Bottom };
-                    Check(gaps.Max() - gaps.Min() < .5 && gaps.All(gap => Math.Abs(gap - 10) <= 1),
-                        $"{theme}/{width}: title, search, filter and history surfaces use one ten-DIP vertical rhythm ({string.Join(", ", gaps.Select(gap => gap.ToString("0.##")))})");
-                    Check(searchBorder.CornerRadius == new CornerRadius(4) && historyBorder.CornerRadius == new CornerRadius(4),
-                        $"{theme}/{width}: search and history use 4 DIP resident-surface corners");
-                    Check(badge.CornerRadius == new CornerRadius(4), $"{theme}/{width}: selection badge uses 4 DIP control corners");
+                    Check(Math.Abs(gaps[0] - 8) <= 1 && Math.Abs(gaps[1] - 10) <= 1 && Math.Abs(gaps[2] - 10) <= 1,
+                        $"{theme}/{width}: title, search, filter and records keep the 8/10/10 DIP Windows Settings rhythm ({string.Join(", ", gaps.Select(gap => gap.ToString("0.##")))})");
+                    Check(searchBorder.CornerRadius == Corner("SearchCorners") && historyBorder.CornerRadius == new CornerRadius(0),
+                        $"{theme}/{width}: search uses 4 DIP WinUI corners and the record list has no outer panel");
+                    Check(badge.CornerRadius == Corner("ControlCorners"), $"{theme}/{width}: selection badge uses the control corners");
                     CheckTextInput(search, $"{theme}/{width}: search", Check);
                     Check(search.Template.FindName("InputBorder", search) is Border inputBorder
                         && inputBorder.BorderThickness == new Thickness(0)
@@ -153,9 +160,9 @@ public static class FluentPresentationTests
                     menu.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
                     menu.Arrange(new Rect(menu.DesiredSize)); menu.UpdateLayout();
                     var surface = (Border)menu.Template.FindName("MenuSurface", menu);
-                    Check(surface.CornerRadius == new CornerRadius(8) && surface.BorderThickness == new Thickness(1),
+                    Check(surface.CornerRadius == Corner("OverlayCorners") && surface.BorderThickness == new Thickness(1),
                         $"{theme}/{multiple}: menu has one subtle border and 8 DIP corners");
-                    Check(actions.All(item => item.Template.FindName("MenuRow", item) is Border row && row.CornerRadius == new CornerRadius(4)),
+                    Check(actions.All(item => item.Template.FindName("MenuRow", item) is Border row && row.CornerRadius == Corner("ControlCorners")),
                         $"{theme}/{multiple}: all menu action rows use 4 DIP control corners");
                     Check(menu.Items.OfType<Separator>().All(separator => TemplateBorder(separator)?.CornerRadius == new CornerRadius(0)),
                         $"{theme}/{multiple}: menu separator edges remain square");
@@ -172,7 +179,7 @@ public static class FluentPresentationTests
                 var settings = new SettingsPanel(window);
                 settingsContent.Content = settings; settingsOverlay.Visibility = Visibility.Visible;
                 await Idle();
-                Check(settingsCard.CornerRadius == new CornerRadius(8), $"{theme}: settings overlay uses 8 DIP corners");
+                Check(settingsCard.CornerRadius == Corner("SheetCorners"), $"{theme}: settings overlay uses the sheet corners");
                 Check(settings.SettingsHeaderElement is { ActualHeight: <= 60 }, $"{theme}: settings header and done action share one compact row");
                 CheckButtonCorners(settings, $"{theme}: settings", Check);
                 var inputs = FindAll<TextBox>(settings).ToArray();
@@ -189,7 +196,7 @@ public static class FluentPresentationTests
                 await Idle();
 
                 var toast = (Border)window.FindName("Toast");
-                Check(toast.CornerRadius == new CornerRadius(8), $"{theme}: toast uses 8 DIP overlay corners");
+                Check(toast.CornerRadius == Corner("ToastCorners"), $"{theme}: toast uses the toast corners");
                 Check(window.Integration is null, $"{theme}: settings and dropdown fixtures never start native services");
                 window.Height = 572;
             }
@@ -205,6 +212,8 @@ public static class FluentPresentationTests
         }
     }
 
+    private static CornerRadius Corner(string key) => (CornerRadius)Application.Current.Resources[key];
+
     private static void CheckHistoryCorners(HistoryListBox list, string label, Action<bool, string> check)
     {
         var rows = Enumerable.Range(0, list.Items.Count)
@@ -214,19 +223,17 @@ public static class FluentPresentationTests
         foreach (var row in rows)
         {
             string kind = ((ClipItem)row.DataContext).Kind.ToString();
-            check(row.Template.FindName("RowBg", row) is Border background && background.CornerRadius == new CornerRadius(0),
-                $"{label}/{kind}: row selection background stays square and seamless");
+            check(row.Template.FindName("RowBg", row) is Border background && background.CornerRadius == Corner("RowCorners"),
+                $"{label}/{kind}: row selection fills the record card shape");
             check(ReferenceEquals(row.FocusVisualStyle, Application.Current.FindResource("RowKeyboardFocusVisual")),
                 $"{label}/{kind}: row uses the independent minimal focus-marker template");
             var tile = FindAll<Border>(row).SingleOrDefault(border => border.Name == "Tile");
-            check(tile is not null && tile.CornerRadius == new CornerRadius(4),
-                $"{label}/{kind}: thumbnail/type tile uses 4 DIP control corners");
-            check(tile is RoundedClipBorder { Clip: RectangleGeometry { RadiusX: 4, RadiusY: 4 } } roundedTile
-                && roundedTile.Child?.Clip is RectangleGeometry { RadiusX: 4, RadiusY: 4 },
-                $"{label}/{kind}: thumbnail content and tile share the actual 4 DIP clip");
-            var separator = FindAll<Border>(row).SingleOrDefault(border => border.Name == "RowSeparator");
-            check(separator is not null && separator.CornerRadius == new CornerRadius(0),
-                $"{label}/{kind}: history row separator stays square");
+            double tileRadius = Corner("ControlCorners").TopLeft;
+            check(tile is not null && tile.CornerRadius == Corner("ControlCorners"),
+                $"{label}/{kind}: thumbnail/type tile uses the control corners");
+            check(tile is RoundedClipBorder { Clip: RectangleGeometry tileClip } roundedTile && tileClip.RadiusX == tileRadius && tileClip.RadiusY == tileRadius
+                && roundedTile.Child?.Clip is RectangleGeometry childClip && childClip.RadiusX == tileRadius && childClip.RadiusY == tileRadius,
+                $"{label}/{kind}: thumbnail content and tile share the actual control-corner clip");
         }
     }
 
@@ -240,9 +247,13 @@ public static class FluentPresentationTests
             bool caption = false;
             for (Style? style = button.Style; style is not null; style = style.BasedOn)
                 if (ReferenceEquals(style, captionStyle)) { caption = true; break; }
-            var expectedRadius = caption ? new CornerRadius(0) : new CornerRadius(4);
+            // Toolbar buttons join into clean solid capsules; type filters are segments of their capsule bar.
+            bool toolbar = button.Style is { } toolbarStyle && ReferenceEquals(toolbarStyle, Application.Current.TryFindResource("ToolbarButton"));
+            bool filter = button.Parent is UniformGrid { Parent: Grid { Parent: Border { Name: "TypeFilterBar" } } };
+            var expectedRadius = caption ? Corner("CaptionButtonCorners") : toolbar ? GlassSegment.GetCorners(button)
+                : filter ? Corner("FilterSelectionCorners") : Corner("ControlCorners");
             check(TemplateBorder(button)?.CornerRadius == expectedRadius,
-                label + (caption ? ": native-style caption button stays square" : ": content button uses 4 DIP corners"));
+                label + (caption ? ": caption button uses the caption corners" : ": content button uses its capsule/control corners"));
             check(ReferenceEquals(button.FocusVisualStyle, Application.Current.FindResource("KeyboardFocusVisual")),
                 label + ": button retains the 4 DIP keyboard-focus style");
         }
@@ -287,8 +298,8 @@ public static class FluentPresentationTests
     {
         input.ApplyTemplate();
         check(input.Template.FindName("InputBorder", input) is Border border
-            && border.CornerRadius == new CornerRadius(4) && border.BorderThickness == input.BorderThickness,
-            label + ": TextBox uses 4 DIP corners and preserves its requested border thickness");
+            && border.CornerRadius == Corner("ControlCorners") && border.BorderThickness == input.BorderThickness,
+            label + ": TextBox uses the control corners and preserves its requested border thickness");
         check(input.Template.FindName("PART_ContentHost", input) is ScrollViewer { Focusable: false },
             label + ": TextBox keeps its non-focusable PART_ContentHost editing surface");
     }
@@ -297,22 +308,22 @@ public static class FluentPresentationTests
     {
         combo.ApplyTemplate();
         var toggle = FindAll<ToggleButton>(combo).FirstOrDefault(button => ReferenceEquals(button.TemplatedParent, combo));
-        check(toggle is not null && TemplateBorder(toggle)?.CornerRadius == new CornerRadius(4),
-            $"{label}: ComboBox closed surface uses 4 DIP control corners");
+        check(toggle is not null && TemplateBorder(toggle)?.CornerRadius == Corner("ControlCorners"),
+            $"{label}: ComboBox closed surface uses the control corners");
         check(ReferenceEquals(combo.FocusVisualStyle, Application.Current.FindResource("KeyboardFocusVisual")),
             $"{label}: ComboBox keeps the 4 DIP keyboard-focus style");
         var popup = combo.Template.FindName("PART_Popup", combo) as Popup;
         check(popup is not null && !popup.IsOpen && !combo.IsDropDownOpen,
             $"{label}: dropdown checks do not open a native popup");
         var surface = popup?.Child as Border;
-        check(surface is not null && surface.CornerRadius == new CornerRadius(8),
-            $"{label}: dropdown surface uses 8 DIP overlay corners");
+        check(surface is not null && surface.CornerRadius == Corner("OverlayCorners"),
+            $"{label}: dropdown surface uses the overlay corners");
         if (surface is null) return;
         LayoutDetached(surface, new Size(Math.Max(220, combo.ActualWidth), double.PositiveInfinity));
         var options = FindAll<ComboBoxItem>(surface).ToArray();
         check(options.Length > 0, $"{label}: closed dropdown child layout realizes option templates");
-        check(options.All(option => TemplateBorder(option)?.CornerRadius == new CornerRadius(4)),
-            $"{label}: all dropdown option rows use 4 DIP control corners");
+        check(options.All(option => TemplateBorder(option)?.CornerRadius == Corner("ControlCorners")),
+            $"{label}: all dropdown option rows use the control corners");
         check(popup is not null && !popup.IsOpen && PresentationSource.FromVisual(surface) is null,
             $"{label}: dropdown raster remains detached from any native popup window");
         Save(surface, Path.Combine(directory, "dropdown-" + label.Replace('/', '-').ToLowerInvariant() + ".png"), 1.5);

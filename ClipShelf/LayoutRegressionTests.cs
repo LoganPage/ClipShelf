@@ -96,6 +96,8 @@ public static class LayoutRegressionTests
             CheckNativeRegion(window, "Initial fixture window", nativeDwm, Check);
             CheckNativeAppearance(window, "Initial fixture window", nativeAppearance, Check);
             var frame = Require<Border>(window, "WindowFrame");
+            bool backdrop = window.BackdropActive;
+            Check(ThemeManager.Translucent == backdrop, "Palette matches the backdrop DWM actually applied: " + (backdrop ? "Acrylic" : "opaque"));
             var header = Require<FrameworkElement>(window, "HeaderPanel");
             var search = Require<Border>(window, "SearchBorder");
             var history = Require<Border>(window, "HistoryBorder");
@@ -117,11 +119,15 @@ public static class LayoutRegressionTests
             var chrome = WindowChrome.GetWindowChrome(window);
             Check(chrome is not null && !IsZero(chrome.GlassFrameThickness) && IsRadius(chrome.CornerRadius, 0),
                 "WindowChrome retains DWM composition with no legacy rounded-region radius");
-            Check(!window.AllowsTransparency && window.Background is SolidColorBrush { Color.A: 255 },
-                "Top-level client remains opaque rather than a per-pixel layered window");
-            CheckRectangularClient(frame, "Initial fixture window", Check);
-            foreach (var (element, label, radius) in new[] { (search, "search", 4.0), (history, "history", 4.0), (Require<Border>(window, "SettingsCard"), "settings", 8.0) })
-                Check(IsRadius(element.CornerRadius, radius), $"Internal panel uses its Windows corner tier ({radius:0} DIP): " + label, element.CornerRadius.ToString());
+            Check(!window.AllowsTransparency && (backdrop
+                    ? window.Background is SolidColorBrush { Color.A: 0 } && chrome is not null && chrome.GlassFrameThickness == new Thickness(-1)
+                    : window.Background is SolidColorBrush { Color.A: 255 }),
+                backdrop ? "Top-level client shows the DWM backdrop through an extended frame, not a layered window"
+                    : "Top-level client remains opaque rather than a per-pixel layered window");
+            CheckRectangularClient(frame, backdrop, "Initial fixture window", Check);
+            // Unified corner system: 18 DIP search capsule, 0 DIP list container, 0 DIP full-window settings surface.
+            foreach (var (element, label, radius) in new[] { (search, "search", 18.0), (history, "history", 0.0), (Require<Border>(window, "SettingsCard"), "settings", 0.0) })
+                Check(IsRadius(element.CornerRadius, radius), $"Internal panel uses its corner radius ({radius:0} DIP): " + label, element.CornerRadius.ToString());
 
             foreach (string theme in new[] { "Light", "Dark" })
             {
@@ -133,6 +139,13 @@ public static class LayoutRegressionTests
                     scroll.ScrollToTop(); await Idle();
                     list.ReplaceSelection(new[] { list.Items[0], list.Items[1] });
                     await Task.Delay(130); await Idle(); // Raster assertions inspect the settled 110 ms selection surface.
+                    {
+                        var mirror = Require<FrameworkElement>(window, "ScrolledRowsMirror");
+                        var divider = Require<FrameworkElement>(window, "HeaderDivider");
+                        string sizeLabel = $"{theme} {size.Width:0}x{size.Height:0}";
+                        Check(!mirror.IsVisible, "Legacy floating blur mirror remains collapsed in Windows Settings style: " + sizeLabel);
+                        Check(!divider.IsHitTestVisible && divider.Opacity <= 0.01, "Scroll header divider is non-interactive and hidden at top: " + sizeLabel);
+                    }
                     foreach (double scale in new[] { 1.25, 1.5, 2.0 })
                     {
                         string label = $"{theme} {size.Width:0}x{size.Height:0} @{scale * 100:0}%";
@@ -146,12 +159,12 @@ public static class LayoutRegressionTests
                             raster.Bitmap.PixelWidth, raster.Bitmap.PixelHeight, dpi.PixelsPerInchX, dpi.PixelsPerInchY));
                         Check(raster.Bitmap.PixelWidth == (int)Math.Ceiling(frame.ActualWidth * scale)
                             && raster.Bitmap.PixelHeight == (int)Math.Ceiling(frame.ActualHeight * scale), "Raster dimensions: " + label);
-                        var background = ((SolidColorBrush)Application.Current.Resources["BackgroundBrush"]).Color;
-                        Check(Near(raster.At(0, 0), background) && Near(raster.At(raster.Bitmap.PixelWidth - 2, 0), background) &&
-                            Near(raster.At(0, raster.Bitmap.PixelHeight - 2), background) &&
-                            Near(raster.At(raster.Bitmap.PixelWidth - 2, raster.Bitmap.PixelHeight - 2), background),
-                            "Client corner pixels remain solid with no competing rounded stroke: " + label);
-                        CheckSelectedRaster(frame, history, list, scroll, raster, label, Check);
+                        int lastX = raster.Bitmap.PixelWidth - 2, lastY = raster.Bitmap.PixelHeight - 2;
+                        Check(backdrop
+                            ? SamePixel(raster.At(0, 0), raster.At(lastX, 0)) && SamePixel(raster.At(0, lastY), raster.At(lastX, lastY))
+                            : raster.At(0, 0).A == 255 && raster.At(0, lastY).A == 255 && Near(raster.At(0, 0), raster.At(lastX, 0)) && Near(raster.At(0, lastY), raster.At(lastX, lastY)),
+                            "Client corner pixels remain uniform with no competing rounded stroke: " + label);
+                        CheckSelectedRaster(frame, history, list, scroll, raster, backdrop, label, Check);
                     }
                 }
 
@@ -182,13 +195,15 @@ public static class LayoutRegressionTests
                             Check(ReferenceEquals(originalClips[i], elements[i].Clip), "Clip geometry identity remains stable: " + label + " / " + elements[i].Name);
                     var raster = Render(frame, 1.0);
                     var historyBounds = Bounds(history, frame);
-                    if (raster.At(new Point(historyBounds.Left + 3, historyBounds.Top + 37)).A < 250
-                        || raster.At(new Point(historyBounds.Right - 3, historyBounds.Top + 111)).A < 250) blankFrames++;
-                    CheckSelectedRaster(frame, history, list, scroll, raster, label, Check);
+                    // Sample inside the realized card interior (inset from the 12 DIP scrollbar gutter).
+                    byte minimum = backdrop ? (byte)180 : (byte)250;
+                    if (raster.At(new Point(historyBounds.Left + 8, historyBounds.Top + 37)).A < minimum
+                        || raster.At(new Point(historyBounds.Right - 18, historyBounds.Top + 111)).A < minimum) blankFrames++;
+                    CheckSelectedRaster(frame, history, list, scroll, raster, backdrop, label, Check);
                     resizeMetrics.Add(new ResizeResult(theme, step + 1, frame.ActualWidth, frame.ActualHeight,
                         common.Length, reused, currentContainers.Count, watch.Elapsed.TotalMilliseconds));
                     CheckNativeRegion(window, label, nativeDwm, Check);
-                    CheckRectangularClient(frame, label, Check);
+                    CheckRectangularClient(frame, backdrop, label, Check);
                     Check(ReferenceEquals(chrome, WindowChrome.GetWindowChrome(window)) &&
                         chrome is not null && !IsZero(chrome.GlassFrameThickness) && IsRadius(chrome.CornerRadius, 0),
                         "Resize does not rebuild or disable the DWM WindowChrome: " + label);
@@ -201,14 +216,14 @@ public static class LayoutRegressionTests
                 window.Hide(); window.WindowState = WindowState.Maximized; await Idle();
                 Check(!window.IsVisible && window.WindowState == WindowState.Maximized,
                     "Maximized-state fixture remains hidden: " + theme);
-                CheckRectangularClient(frame, theme + " maximized", Check);
+                CheckRectangularClient(frame, backdrop, theme + " maximized", Check);
                 CheckNativeAppearance(window, theme + " maximized", nativeAppearance, Check);
                 CheckNativeRegion(window, theme + " maximized", nativeDwm, Check);
                 window.WindowState = WindowState.Normal;
                 window.Left = -12000; window.Top = -12000; window.Width = 720; window.Height = 572;
                 await Idle();
                 CheckNativeAppearance(window, theme + " restored", nativeAppearance, Check);
-                CheckRectangularClient(frame, theme + " restored", Check);
+                CheckRectangularClient(frame, backdrop, theme + " restored", Check);
                 CheckNativeRegion(window, theme + " restored", nativeDwm, Check);
                 window.Show(); await Idle();
             }
@@ -241,10 +256,12 @@ public static class LayoutRegressionTests
         HistoryListBox list, ScrollViewer scroll, double tolerance, string label,
         List<ScrollbarGeometryResult> scrollbarGeometry, Action<bool, string, string?> check)
     {
-        double left = frame.BorderThickness.Left + frame.Padding.Left + 18,
-            right = frame.ActualWidth - frame.BorderThickness.Right - frame.Padding.Right - 18;
-        var elements = new[] { (header, "header"), ((FrameworkElement)search, "search"), (history, "history") };
-        foreach (var (element, name) in elements)
+        // Header and search share a 16 DIP inset, as on the Mac. The list runs to 4 DIP from the right
+        // so its scrollbar sits beside the cards, which end 12 DIP short of it (RowCardMargin).
+        double inner = frame.ActualWidth - frame.BorderThickness.Right - frame.Padding.Right;
+        double left = frame.BorderThickness.Left + frame.Padding.Left + 16;
+        var elements = new[] { (header, "header", inner - 16), ((FrameworkElement)search, "search", inner - 16), (history, "history", inner - 4) };
+        foreach (var (element, name, right) in elements)
         {
             var bounds = Bounds(element, frame);
             check(Math.Abs(bounds.Left - left) <= tolerance && Math.Abs(bounds.Right - right) <= tolerance,
@@ -274,8 +291,8 @@ public static class LayoutRegressionTests
             if (first is ListBoxItem row)
             {
                 var rowBackground = row.Template.FindName("RowBg", row) as Border;
-                check(rowBackground is not null && IsRadius(rowBackground.CornerRadius, 0),
-                    "Row background remains square for seamless continuous selection: " + label,
+                check(rowBackground is not null && IsRadius(rowBackground.CornerRadius, 12),
+                    "Row selection fills the 12 DIP rounded card shape: " + label,
                     rowBackground?.CornerRadius.ToString());
             }
             var deleteButton = FindAll<Button>(first).LastOrDefault();
@@ -309,15 +326,15 @@ public static class LayoutRegressionTests
     }
 
     private static void CheckSelectedRaster(Border frame, Border history, HistoryListBox list, ScrollViewer scroll,
-        Raster raster, string label, Action<bool, string, string?> check)
+        Raster raster, bool backdrop, string label, Action<bool, string, string?> check)
     {
         var first = list.ItemContainerGenerator.ContainerFromIndex(0) as FrameworkElement;
         var second = list.ItemContainerGenerator.ContainerFromIndex(1) as FrameworkElement;
         if (first is null || second is null) { check(false, "Selected rows render: " + label, "No first/second row container"); return; }
-        var expected = ((SolidColorBrush)Application.Current.Resources["SelectedBrush"]).Color;
-        var historyBounds = Bounds(history, frame);
-        double left = historyBounds.Left + history.BorderThickness.Left;
-        double right = historyBounds.Right - history.BorderThickness.Right;
+        // Each selected record is its own card: the selection fills the card (inset from the
+        // straight sides, clear of the rounded corners) and the gap between cards stays canvas.
+        var expected = ((SolidColorBrush)Application.Current.Resources["RowSelectedBrush"]).Color;
+        var cardMargin = (Thickness)Application.Current.Resources["RowCardMargin"];
         var thumbs = FindAll<Thumb>(scroll).Where(thumb => thumb.IsVisible && thumb.ActualWidth > 0 && thumb.ActualHeight > 0)
             .Select(thumb => Bounds(thumb, frame)).ToArray();
         bool CoveredByThumb(Point point) => thumbs.Any(bounds => bounds.Contains(point));
@@ -326,32 +343,27 @@ public static class LayoutRegressionTests
         foreach (var row in new[] { first, second })
         {
             var rowBounds = Bounds(row, frame);
-            foreach (double fraction in new[] { 0.25, 0.5, 0.75 })
-                foreach (double x in new[] { left + 2 / raster.Scale, right - 2 / raster.Scale })
+            double left = rowBounds.Left + cardMargin.Left + 4, right = rowBounds.Right - cardMargin.Right - 4;
+            foreach (double fraction in new[] { 0.4, 0.5, 0.6 })
+                foreach (double x in new[] { left, (left + right) / 2, right })
                 {
                     var point = new Point(x, rowBounds.Top + rowBounds.Height * fraction);
                     if (CoveredByThumb(point)) continue;
                     edgeSamples++;
                     var color = raster.At(point);
-                    if (!Near(color, expected)) { edgeFailures++; if (mismatches.Count < 3) mismatches.Add($"{point}: {color}"); }
+                    // Translucent selection composes with the card and canvas beneath it (and the desktop
+                    // on screen), so over the backdrop the card must read as clearly blue-tinted instead.
+                    bool selected = backdrop ? color.A >= 200 && color.B - color.R >= 12 : Near(color, expected);
+                    if (!selected) { edgeFailures++; if (mismatches.Count < 3) mismatches.Add($"{point}: {color}"); }
                 }
         }
-        check(edgeSamples >= 6 && edgeFailures == 0, "Selection reaches left/right row edges: " + label,
+        check(edgeSamples >= 6 && edgeFailures == 0, "Selection fills each selected record card: " + label,
             $"{edgeFailures}/{edgeSamples} mismatches; expected {expected}; " + string.Join("; ", mismatches));
-        double seam = Bounds(first, frame).Bottom;
-        int seamSamples = 0, seamFailures = 0;
-        int xStart = (int)Math.Ceiling((left + 3) * raster.Scale), xEnd = (int)Math.Floor((right - 3) * raster.Scale);
-        int yStart = (int)Math.Floor(seam * raster.Scale) - 1, yEnd = (int)Math.Floor(seam * raster.Scale) + 1;
-        for (int y = yStart; y <= yEnd; y++)
-            for (int x = xStart; x <= xEnd; x++)
-            {
-                var point = new Point((x + 0.5) / raster.Scale, (y + 0.5) / raster.Scale);
-                if (CoveredByThumb(point)) continue;
-                seamSamples++;
-                if (!Near(raster.At(x, y), expected)) seamFailures++;
-            }
-        check(seamSamples > 0 && seamFailures == 0, "No pale seam between adjacent selected rows: " + label,
-            $"{seamFailures}/{seamSamples} mismatched seam pixels; expected {expected}");
+        var firstBounds = Bounds(first, frame);
+        var gap = new Point((firstBounds.Left + firstBounds.Right - cardMargin.Right) / 2, firstBounds.Bottom);
+        var gapColor = raster.At(gap);
+        check(backdrop ? gapColor.A < 200 || gapColor.B - gapColor.R < 12 : !Near(gapColor, expected),
+            "Adjacent selected records stay separate cards: " + label, $"{gap}: {gapColor}");
     }
 
     private static Raster Render(FrameworkElement root, double scale)
@@ -368,6 +380,8 @@ public static class LayoutRegressionTests
     }
     private static bool Near(Color actual, Color expected) => actual.A >= 250
         && Math.Abs(actual.R - expected.R) <= 3 && Math.Abs(actual.G - expected.G) <= 3 && Math.Abs(actual.B - expected.B) <= 3;
+    private static bool SamePixel(Color a, Color b) => Math.Abs(a.A - b.A) <= 3
+        && Math.Abs(a.R - b.R) <= 3 && Math.Abs(a.G - b.G) <= 3 && Math.Abs(a.B - b.B) <= 3;
     private static bool IsZero(Thickness value) => value.Left == 0 && value.Top == 0 && value.Right == 0 && value.Bottom == 0;
     private static bool IsRadius(CornerRadius value, double radius) => value.TopLeft == radius && value.TopRight == radius && value.BottomLeft == radius && value.BottomRight == radius;
     private static Rect Bounds(FrameworkElement element, Visual root) => element.TransformToAncestor(root).TransformBounds(new Rect(0, 0, element.ActualWidth, element.ActualHeight));
@@ -375,12 +389,21 @@ public static class LayoutRegressionTests
     private static Dictionary<Guid, DependencyObject> Realized(HistoryListBox list) => Enumerable.Range(0, list.Items.Count)
         .Where(index => list.ItemContainerGenerator.ContainerFromIndex(index) is not null)
         .ToDictionary(index => ((ClipItem)list.Items[index]).Id, index => list.ItemContainerGenerator.ContainerFromIndex(index)!);
-    private static void CheckRectangularClient(Border frame, string stage, Action<bool, string, string?> check)
+    private static void CheckRectangularClient(Border frame, bool backdrop, string stage, Action<bool, string, string?> check)
     {
         check(frame.GetType() == typeof(Border) && IsRadius(frame.CornerRadius, 0) && IsZero(frame.BorderThickness) &&
             frame.Clip is null && frame.Child?.Clip is null,
             "Only DWM owns the outer contour; no WPF rounded clip or border stroke: " + stage, null);
-        check(frame.Background is SolidColorBrush { Color.A: 255 }, "Client frame background remains opaque: " + stage, null);
+        bool opaque = frame.Background switch
+        {
+            SolidColorBrush solid => solid.Color.A == 255,
+            GradientBrush gradient => gradient.GradientStops.All(stop => stop.Color.A == 255),
+            _ => false
+        };
+        if (backdrop)
+            check(!opaque, "Client frame exposes native Windows 11 Mica backdrop: " + stage, null);
+        else
+            check(opaque, "Client frame background remains opaque: " + stage, null);
     }
 
     private static void CheckNativeAppearance(MainWindow window, string stage, List<NativeAppearanceResult> results,

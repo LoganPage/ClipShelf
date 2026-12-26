@@ -292,15 +292,20 @@ internal static class PinyinTransliterator
                 transliterator = new TransliteratorHandle(pointer);
             }
             token.ThrowIfCancellationRequested();
-            int capacity = checked(value.Length * 12 + 64);
-            buffer = Marshal.AllocHGlobal(checked(capacity * 2));
-            Marshal.Copy(value.ToCharArray(), 0, buffer, value.Length);
-            int length = value.Length, limit = length;
-            utrans_transUChars(transliterator, buffer, ref length, capacity, 0, ref limit, ref error);
-            // Preserve full phrase/context handling: cancel before/after the atomic native call.
-            token.ThrowIfCancellationRequested();
-            return error <= 0 && length >= 0 && length < capacity
-                ? Marshal.PtrToStringUni(buffer, length) ?? value : value;
+            const int maxChunk = 16384;
+            if (value.Length <= maxChunk)
+                return TransliterateChunk(transliterator, value, token);
+            var builder = new StringBuilder(value.Length);
+            int start = 0;
+            while (start < value.Length)
+            {
+                token.ThrowIfCancellationRequested();
+                int end = Math.Min(value.Length, start + maxChunk);
+                if (end < value.Length && char.IsHighSurrogate(value[end - 1])) end--;
+                builder.Append(TransliterateChunk(transliterator, value[start..end], token));
+                start = end;
+            }
+            return builder.ToString();
         }
         catch (DllNotFoundException) { Volatile.Write(ref available, 0); return value; }
         catch (EntryPointNotFoundException) { Volatile.Write(ref available, 0); return value; }
@@ -314,6 +319,24 @@ internal static class PinyinTransliterator
                 transliterator?.Dispose();
             }
         }
+    }
+
+    private static string TransliterateChunk(TransliteratorHandle transliterator, string chunk, CancellationToken token)
+    {
+        if (!chunk.Any(c => c >= 0x2e80)) return chunk;
+        int error = 0;
+        int capacity = checked(chunk.Length * 12 + 64);
+        IntPtr buffer = Marshal.AllocHGlobal(checked(capacity * 2));
+        try
+        {
+            Marshal.Copy(chunk.ToCharArray(), 0, buffer, chunk.Length);
+            int length = chunk.Length, limit = length;
+            utrans_transUChars(transliterator, buffer, ref length, capacity, 0, ref limit, ref error);
+            token.ThrowIfCancellationRequested();
+            return error <= 0 && length >= 0 && length < capacity
+                ? Marshal.PtrToStringUni(buffer, length) ?? chunk : chunk;
+        }
+        finally { Marshal.FreeHGlobal(buffer); }
     }
 
     private sealed class TransliteratorHandle : SafeHandleZeroOrMinusOneIsInvalid

@@ -43,7 +43,7 @@ public sealed class SmoothScrollViewer : ScrollViewer
         IsVisibleChanged += (_, _) => { if (!IsVisible) CancelWheelMotion(); };
         IsEnabledChanged += (_, _) => { if (!IsEnabled) CancelWheelMotion(); };
         PreviewMouseDown += (_, _) => CancelWheelMotion();
-        PreviewKeyDown += (_, _) => CancelWheelMotion();
+        PreviewKeyDown += (_, e) => { if (!HistoryListBox.IsModifierKey(e.Key == Key.System ? e.SystemKey : e.Key)) CancelWheelMotion(); };
         PreviewTouchDown += (_, _) => CancelWheelMotion();
         ManipulationStarting += (_, _) => CancelWheelMotion();
         ScrollChanged += HandleScrollChanged;
@@ -55,7 +55,7 @@ public sealed class SmoothScrollViewer : ScrollViewer
         base.OnApplyTemplate(); FindScrollPart();
     }
 
-    private void OwnerDeactivated(object? sender, EventArgs e) => CancelWheelMotion();
+    private void OwnerDeactivated(object? sender, EventArgs e) { if (!RuntimeFeatureSwitches.PanelLayout) CancelWheelMotion(); } // In the panel a list in sight glides to its end.
     private double MaximumOffset => scrollInfo is null ? 0 : Math.Max(0, scrollInfo.ExtentHeight - scrollInfo.ViewportHeight);
     private bool FindScrollPart()
     {
@@ -63,8 +63,21 @@ public sealed class SmoothScrollViewer : ScrollViewer
         return scrollInfo is not null && ReferenceEquals(scrollInfo.ScrollOwner, this) && !CanContentScroll;
     }
 
+    /// <summary>Puts the page somewhere in the same layout as what makes it move, not a pass later.</summary>
+    internal void PlaceAt(double offset) { if (FindScrollPart()) scrollInfo!.SetVerticalOffset(offset); else ScrollToVerticalOffset(offset); }
+
+    private (double From, double Seconds, double Elapsed)? glide;
+    /// <summary>The same way back as the main list's: fastest at once, slower all the way; the wheel or a press takes over at any time.</summary>
+    internal bool GlideToTop()
+    {
+        if (!FindScrollPart() || scrollInfo is null || !MotionPolicy.Allows(MotionDomain.DirectManipulation)) return false;
+        CancelWheelMotion(); double from = scrollInfo.VerticalOffset; if (from <= 0) return true;
+        glide = (from, HistoryListBox.GlideSeconds(from, scrollInfo.ViewportHeight), 0); clock.Start(); CompositionTarget.Rendering += RenderFrame; rendering = true; return true;
+    }
+
     public void CancelWheelMotion()
     {
+        glide = null;
         StopRendering();
         double current = scrollInfo?.VerticalOffset ?? VerticalOffset;
         if (hasRequest) scrollInfo?.SetVerticalOffset(current);
@@ -95,6 +108,7 @@ public sealed class SmoothScrollViewer : ScrollViewer
     internal bool HandleWheelDelta(int delta, bool directInput = false)
     {
         if (delta == 0 || !FindScrollPart() || scrollInfo is null) return false;
+        if (glide is not null) CancelWheelMotion();
         double distance = WheelScrollMotion.WheelDistance(delta, SystemParameters.WheelScrollLines, scrollInfo.ViewportHeight);
         if (distance == 0) { CancelWheelMotion(); return true; }
         // Small packets are also animated. Paying the first arrange/raster cost in a
@@ -130,6 +144,12 @@ public sealed class SmoothScrollViewer : ScrollViewer
         if (!IsVisible || !IsEnabled || !IsLoaded || scrollInfo is null || !MotionPolicy.Allows(MotionDomain.DirectManipulation)
             || IsMouseCaptureWithin || Mouse.LeftButton == MouseButtonState.Pressed)
         { CancelWheelMotion(); return; }
+        if (glide is { } way)
+        {
+            way.Elapsed += elapsed; glide = way; RequestOffset(HistoryListBox.GlideOffset(way.From, way.Elapsed / way.Seconds));
+            if (way.Elapsed >= way.Seconds) { glide = null; motion.Reset(0, MaximumOffset); StopRendering(); }
+            return;
+        }
         RequestOffset(motion.Advance(elapsed, MaximumOffset));
         if (!motion.IsActive) StopRendering();
     }

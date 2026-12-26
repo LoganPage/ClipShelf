@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema", "$id": "https://clipshelf.dev/schema/sync-security/v1/error.schema.json",
+  "allOf": [
+    { "$ref": "envelope.schema.json#/$defs/base" },
+    { "type": "object", "properties": {
+      "securityProtocolVersion": { "const": 1 }, "messageType": { "const": "error" }, "messageId": { "$ref": "envelope.schema.json#/$defs/uuidV4" }, "sentAtUtc": { "type": "string" },
+      "body": { "type": "object", "required": ["code", "message"], "properties": {
+        "code": { "enum": ["invalid_message", "unsupported_security_version", "unsupported_sync_version", "unsupported_message_type", "downgrade_detected", "invalid_role", "invalid_device_id", "invalid_base64url", "invalid_length", "invalid_public_key", "invalid_signature", "transcript_mismatch", "invalid_state", "pairing_expired", "pairing_cancelled", "confirmation_mismatch", "duplicate_confirmation", "pairing_limit", "pairing_rate_limited", "unpaired_peer", "revoked_peer", "identity_key_changed", "invalid_session", "invalid_counter", "replay_detected", "counter_overflow", "authentication_failed", "invalid_key_material"] }, "relatedMessageId": { "$ref": "envelope.schema.json#/$defs/uuidV4" }, "message": { "type": "string", "minLength": 1, "maxLength": 256 }
+      }, "additionalProperties": false }
+    }, "unevaluatedProperties": false }
+  ]
+}

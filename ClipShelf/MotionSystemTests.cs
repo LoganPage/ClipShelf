@@ -57,9 +57,14 @@ internal static class MotionSystemTests
             RunWheelCurveChecks(Check);
             RunFrameClockChecks(Check);
 
-            window = new Window { Width = 240, Height = 120, Left = -12000, Top = -12000, ShowInTaskbar = false, ShowActivated = false };
+            window = new Window { Width = 240, Height = 160, Left = -12000, Top = -12000, ShowInTaskbar = false, ShowActivated = false };
             var panel = new StackPanel(); var owner = new Border(); var button = new Button { Content = "Motion fixture" };
-            panel.Children.Add(owner); panel.Children.Add(button); window.Content = panel;
+            var capsule = new Border(); PressableMotion.SetPressGroup(capsule, true);
+            var groupRow = new StackPanel { Orientation = Orientation.Horizontal };
+            var groupFirst = new Button { Content = "A" }; var groupSecond = new Button { Content = "B" };
+            PressableMotion.SetIsEnabled(groupFirst, true); PressableMotion.SetIsEnabled(groupSecond, true);
+            groupRow.Children.Add(groupFirst); groupRow.Children.Add(groupSecond); capsule.Child = groupRow;
+            panel.Children.Add(owner); panel.Children.Add(button); panel.Children.Add(capsule); window.Content = panel;
             PressableMotion.SetIsEnabled(button, true);
             window.Show(); await Idle();
             double presented = 0;
@@ -70,25 +75,43 @@ internal static class MotionSystemTests
             MotionDriver.Current.Cancel(owner);
             Check(MotionDriver.Current.ActiveCount == 0 && !MotionDriver.Current.IsRendering, "Cancellation removes the channel and render subscription");
 
+            var buttonScale = PressableMotion.ScaleOf(button);
+            Check(ReferenceEquals(PressableMotion.SurfaceOf(button), button) && buttonScale is not null,
+                "Standalone button uses itself as the press surface");
             button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent, Source = button });
             await Task.Delay(45);
-            var transforms = (TransformGroup)button.RenderTransform;
-            var buttonScale = (ScaleTransform)transforms.Children[0];
-            var buttonOffset = (TranslateTransform)transforms.Children[1];
-            Check(buttonScale.ScaleX < 1 && buttonOffset.Y > 0, "Pointer down produces visible scale and displacement feedback by the next available frames");
+            Check(buttonScale!.ScaleX < 1 && buttonScale.ScaleY < 1,
+                "Pointer down produces visible press feedback by the next available frames");
             button.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount)
                 { RoutedEvent = Mouse.LostMouseCaptureEvent, Source = button });
-            await WaitFor(() => Math.Abs(buttonOffset.Y) < .01, 1200);
-            Check(buttonScale.ScaleX >= 1 && Math.Abs(buttonOffset.Y) < .01, "Capture loss clears the pressed state without leaving a stuck transform");
+            await WaitFor(() => Math.Abs(buttonScale.ScaleX - 1) < .002 && !MotionDriver.Current.HasChannels(button), 1200);
+            Check(Math.Abs(buttonScale.ScaleX - 1) < .002 && Math.Abs(buttonScale.ScaleY - 1) < .002,
+                "Capture loss clears the pressed state and springs back to rest without a stuck transform");
+
+            Check(ReferenceEquals(PressableMotion.SurfaceOf(groupFirst), capsule) && ReferenceEquals(PressableMotion.SurfaceOf(groupSecond), capsule)
+                && groupFirst.RenderTransform == Transform.Identity, "Press-group buttons share the capsule surface instead of scaling individually");
+            var capsuleScale = PressableMotion.ScaleOf(capsule)!;
+            groupFirst.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent, Source = groupFirst });
+            groupFirst.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent, Source = groupFirst });
+            await Task.Delay(35);
+            Check(capsuleScale.ScaleX < 1, "A quick click on a press-group member briefly holds the press feedback");
+            await WaitFor(() => Math.Abs(capsuleScale.ScaleX - 1) < .002 && !MotionDriver.Current.HasChannels(capsule), 1200);
+            Check(Math.Abs(capsuleScale.ScaleX - 1) < .002, "Press-group capsule settles back to scale 1 after minimum hold");
 
             RuntimeFeatureSwitches.Configure(new[] { "--motion=off" });
             Check(RuntimeFeatureSwitches.NoMicroMotion && RuntimeFeatureSwitches.NoIndicatorMotion && RuntimeFeatureSwitches.NoOverlayMotion
                 && RuntimeFeatureSwitches.NoListLayoutMotion && RuntimeFeatureSwitches.NoDirectMotion, "The global motion switch disables every motion domain");
             button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
                 { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent, Source = button });
-            Check(buttonScale.ScaleX == MotionTokens.PressScale && buttonOffset.Y == MotionTokens.PressOffset,
+            Check(buttonScale.ScaleX == MotionTokens.PressScale && buttonScale.ScaleY == MotionTokens.PressScale,
                 "Reduced/global-off motion snaps to an immediate static pressed state without delaying feedback");
+            button.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
+                { RoutedEvent = UIElement.PreviewMouseLeftButtonUpEvent, Source = button });
+            Check(buttonScale.ScaleX == 1 && buttonScale.ScaleY == 1,
+                "Reduced/global-off motion releases immediately without waiting on a minimum-hold timer");
             PressableMotion.SetIsEnabled(button, false);
             Check(button.RenderTransform == Transform.Identity, "Detaching the behavior restores the control's original transform");
             RuntimeFeatureSwitches.Configure(Array.Empty<string>());

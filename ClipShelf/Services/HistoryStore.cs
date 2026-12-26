@@ -63,26 +63,20 @@ public sealed class HistoryStore
         Directory.CreateDirectory(DirectoryPath);
         Directory.CreateDirectory(Path.Combine(DirectoryPath, "images"));
         Settings = ReadWithRecovery<AppSettings>(SettingsPath) ?? new AppSettings();
-        Settings.MaxItems = Math.Clamp(Settings.MaxItems, 1, 10000);
-        Settings.HistoryTypeFilter = ClipShelf.HistoryTypeFilter.Normalize(Settings.HistoryTypeFilter);
-        Settings.ClickRecoveryMilliseconds = Math.Clamp(Settings.ClickRecoveryMilliseconds, 0, 1000);
-        Settings.WindowWidth = double.IsFinite(Settings.WindowWidth) ? Math.Clamp(Settings.WindowWidth, 480, 4000) : 720;
-        Settings.WindowHeight = double.IsFinite(Settings.WindowHeight) ? Math.Clamp(Settings.WindowHeight, 320, 3000) : 540;
-        if (Settings.WindowLeft is not double left || Settings.WindowTop is not double top || !double.IsFinite(left) || !double.IsFinite(top))
-            Settings.WindowLeft = Settings.WindowTop = null;
-        else
-        {
-            Settings.WindowLeft = Math.Clamp(left, -100000, 100000);
-            Settings.WindowTop = Math.Clamp(top, -100000, 100000);
-        }
+        NormalizeSettings(Settings);
+        var loadedIds = new HashSet<Guid>();
         foreach (var item in ReadWithRecovery<List<ClipItem>>(HistoryPath) ?? [])
         {
             if (item is null || !Enum.IsDefined(item.Kind)) continue;
             item.Title ??= "";
             item.FilePaths ??= [];
             item.FilePaths.RemoveAll(string.IsNullOrWhiteSpace);
-            if (item.Id == Guid.Empty || items.Any(x => x.Id == item.Id)) item.Id = Guid.NewGuid();
             if (item.Kind == ClipKind.Text && string.IsNullOrWhiteSpace(item.Text ?? item.Title)) continue;
+            if (item.Id == Guid.Empty || !loadedIds.Add(item.Id))
+            {
+                item.Id = Guid.NewGuid();
+                loadedIds.Add(item.Id);
+            }
             items.Add(item);
         }
         SortAndTrim();
@@ -104,14 +98,35 @@ public sealed class HistoryStore
         {
             existing.TryGetValue(paths[i], out var prior);
             if (prior is not null) foreach (var duplicate in prior) remove.Add(duplicate.Id);
+            string fileName = Path.GetFileName(paths[i].TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
             incoming.Add(new ClipItem {
                 Id = prior?.FirstOrDefault()?.Id ?? Guid.NewGuid(), Kind = ClipKind.File,
-                FilePaths = new() { paths[i] }, Title = Path.GetFileName(paths[i].TrimEnd(Path.DirectorySeparatorChar)),
-                IsDirectory = Directory.Exists(paths[i]), IsPinned = capture.IsPinned || prior?.Any(p => p.IsPinned) == true,
+                FilePaths = new() { paths[i] }, Title = string.IsNullOrEmpty(fileName) ? paths[i] : fileName,
+                IsDirectory = Directory.Exists(paths[i]), IsPinned = capture.IsPinned || prior?.Any(p => p.IsPinned) == true, IsFavorite = capture.IsFavorite || prior?.Any(p => p.IsFavorite) == true,
                 CreatedAt = capture.CreatedAt.AddTicks(-Math.Min(i, (capture.CreatedAt - DateTimeOffset.MinValue).Ticks))
             });
         }
         items.RemoveAll(i => remove.Contains(i.Id)); items.AddRange(incoming);
+        SortAndTrim(); Save(); Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// A new file in a watched folder. The same file again, also under another name
+    /// ("report (1).pdf"), replaces its earlier record instead of being kept twice.
+    /// </summary>
+    public void AddWatchedFile(string path, string? fingerprint)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var duplicates = items.Where(existing => existing.Kind == ClipKind.File && existing.FilePaths.Count == 1
+            && (string.Equals(existing.FilePaths[0], path, StringComparison.OrdinalIgnoreCase)
+                || (fingerprint is not null && existing.FileFingerprint == fingerprint))).ToList();
+        items.RemoveAll(existing => duplicates.Contains(existing));
+        items.Add(new ClipItem
+        {
+            Id = duplicates.FirstOrDefault()?.Id ?? Guid.NewGuid(), Kind = ClipKind.File,
+            FilePaths = new() { path }, SourcePath = path, Title = Path.GetFileName(path), FileFingerprint = fingerprint,
+            IsPinned = duplicates.Any(existing => existing.IsPinned), IsFavorite = duplicates.Any(existing => existing.IsFavorite), CreatedAt = DateTimeOffset.Now
+        });
         SortAndTrim(); Save(); Changed?.Invoke();
     }
 
@@ -127,7 +142,8 @@ public sealed class HistoryStore
         {
             item.Id = duplicates[0].Id;
             item.IsPinned |= duplicates.Any(existing => existing.IsPinned);
-            item.SourcePath ??= duplicates[0].SourcePath;
+            item.IsFavorite |= duplicates.Any(existing => existing.IsFavorite);
+            if (item.SyncEventId is null) item.SourcePath ??= duplicates[0].SourcePath;
             items.RemoveAll(existing => duplicates.Contains(existing));
         }
         else if (items.Any(existing => existing.Id == item.Id)) item.Id = Guid.NewGuid();
@@ -159,14 +175,14 @@ public sealed class HistoryStore
         if (deleteUndo.Count == 0) return 0;
         var deleted = deleteUndo[^1];
         deleteUndo.RemoveAt(deleteUndo.Count - 1);
-        int remaining = Math.Max(0, Settings.MaxItems - items.Count);
+        int remaining = Math.Max(0, Settings.MaxItems - items.Count(item => !item.IsFavorite));
         int restored = 0;
         foreach (var candidate in deleted.OrderByDescending(item => item.IsPinned).ThenByDescending(item => item.CreatedAt))
         {
-            if (remaining == 0) break;
+            if (remaining == 0 && !candidate.IsFavorite) continue;
             if (items.Any(current => current.Id == candidate.Id || IsDuplicate(current, candidate))) continue;
             items.Add(candidate);
-            remaining--;
+            if (!candidate.IsFavorite) remaining--;
             restored++;
         }
         if (restored > 0)
@@ -191,25 +207,56 @@ public sealed class HistoryStore
         Changed?.Invoke();
     }
 
+    /// <summary>All of them become favorites, or stop being so when all already are. Nothing is removed by this, also when the list is full.</summary>
+    public void ToggleFavorite(IEnumerable<Guid> ids)
+    {
+        var selected = ids.ToHashSet();
+        var targets = items.Where(item => selected.Contains(item.Id)).ToList();
+        if (targets.Count == 0) return;
+        bool favorite = targets.Any(item => !item.IsFavorite);
+        foreach (var item in targets)
+        {
+            if (item.IsFavorite && !favorite) item.KeptAt = DateTimeOffset.Now;
+            item.IsFavorite = favorite;
+        }
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Clears the history; favorites stay.</summary>
     public void Clear()
     {
-        items.Clear();
+        items.RemoveAll(item => !item.IsFavorite);
         deleteUndo.Clear();
         SaveHistory(resetBackup: true);
         Changed?.Invoke();
     }
 
-    public void SaveSettings()
+    private static void NormalizeSettings(AppSettings settings)
     {
-        Settings.MaxItems = Math.Clamp(Settings.MaxItems, 1, 10000);
-        Settings.HistoryTypeFilter = ClipShelf.HistoryTypeFilter.Normalize(Settings.HistoryTypeFilter);
-        if (Settings.WindowLeft is not double left || Settings.WindowTop is not double top || !double.IsFinite(left) || !double.IsFinite(top))
-            Settings.WindowLeft = Settings.WindowTop = null;
+        settings.MaxItems = Math.Clamp(settings.MaxItems, 1, 10000);
+        settings.HistoryTypeFilter = ClipShelf.HistoryTypeFilter.Normalize(settings.HistoryTypeFilter);
+        settings.HistoryFolderFilters = HistoryFolderFilter.SanitizePersistedSelection(settings.HistoryFolderFilters);
+        settings.MultiSelectOrder = ClipShelf.MultiSelectOrder.Normalize(settings.MultiSelectOrder);
+        settings.PanelStyle = ClipShelf.PanelStyle.Normalize(settings.PanelStyle);
+        settings.ClickRecoveryMilliseconds = Math.Clamp(settings.ClickRecoveryMilliseconds, 0, 1000);
+        settings.SyncPort = Math.Clamp(settings.SyncPort, 0, 65535);
+        if (string.IsNullOrWhiteSpace(settings.SyncDeviceName)) settings.SyncDeviceName = Environment.MachineName;
+        settings.SyncExcludedApps ??= new List<string>(ClipShelf.SyncTransport.SyncContentFilter.DefaultExcludedApps);
+        settings.WindowWidth = double.IsFinite(settings.WindowWidth) ? Math.Clamp(settings.WindowWidth, 480, 4000) : 720;
+        settings.WindowHeight = double.IsFinite(settings.WindowHeight) ? Math.Clamp(settings.WindowHeight, 320, 3000) : 540;
+        if (settings.WindowLeft is not double left || settings.WindowTop is not double top || !double.IsFinite(left) || !double.IsFinite(top))
+            settings.WindowLeft = settings.WindowTop = null;
         else
         {
-            Settings.WindowLeft = Math.Clamp(left, -100000, 100000);
-            Settings.WindowTop = Math.Clamp(top, -100000, 100000);
+            settings.WindowLeft = Math.Clamp(left, -100000, 100000);
+            settings.WindowTop = Math.Clamp(top, -100000, 100000);
         }
+    }
+
+    public void SaveSettings()
+    {
+        NormalizeSettings(Settings);
         if (!deferredPersistence)
         {
             Persist(SettingsPath, Settings);
@@ -367,50 +414,76 @@ public sealed class HistoryStore
         IsDirectory = item.IsDirectory,
         ImagePath = item.ImagePath,
         SourcePath = item.SourcePath,
+        FileFingerprint = item.FileFingerprint,
+        SyncSourceDeviceName = item.SyncSourceDeviceName,
+        SyncEventId = item.SyncEventId,
         CreatedAt = item.CreatedAt,
-        IsPinned = item.IsPinned
+        IsPinned = item.IsPinned,
+        IsFavorite = item.IsFavorite,
+        KeptAt = item.KeptAt
     }).ToList();
 
     private static AppSettings CopySettings(AppSettings source) => new()
     {
         HistoryEnabled = source.HistoryEnabled,
+        SyncEnabled = source.SyncEnabled,
+        SyncWriteReceivedToClipboard = source.SyncWriteReceivedToClipboard,
+        SyncDeviceName = source.SyncDeviceName,
+        SyncPort = source.SyncPort,
+        PhoneLinkEnabled = source.PhoneLinkEnabled,
+        PhoneLinkWriteClipboard = source.PhoneLinkWriteClipboard,
+        PhoneLinkPort = source.PhoneLinkPort,
+        SyncText = source.SyncText,
+        SyncImages = source.SyncImages,
+        SyncSkipSensitive = source.SyncSkipSensitive,
+        SyncSkipNumericCodes = source.SyncSkipNumericCodes,
+        SyncExcludedApps = new List<string>(source.SyncExcludedApps ?? new List<string>(ClipShelf.SyncTransport.SyncContentFilter.DefaultExcludedApps)),
         WatchScreenshots = source.WatchScreenshots,
         ScreenshotFolder = source.ScreenshotFolder,
+        WatchedFolders = source.WatchedFolders?.Select(folder => folder.Clone()).ToList(),
         GlobalHotKey = source.GlobalHotKey,
         ClearSelectionHotKey = source.ClearSelectionHotKey,
         PinHotKey = source.PinHotKey,
+        SearchHotKey = source.SearchHotKey,
+        ActionKeys = source.ActionKeys is null ? null : new Dictionary<string, string>(source.ActionKeys),
         Theme = source.Theme,
         VisualStyle = source.VisualStyle,
         SelectionPreset = source.SelectionPreset,
         SelectionColor = source.SelectionColor,
+        PanelStyle = source.PanelStyle,
         AppIcon = source.AppIcon,
         ClickBehavior = source.ClickBehavior,
         DeselectOnRepeatedClick = source.DeselectOnRepeatedClick,
+        MultiSelectOrder = source.MultiSelectOrder,
         SwitchToClickedRecord = source.SwitchToClickedRecord,
         MultiSelectedClick = source.MultiSelectedClick,
         MultiUnselectedClick = source.MultiUnselectedClick,
         ClickRecoveryMilliseconds = source.ClickRecoveryMilliseconds,
         MaxItems = source.MaxItems,
         HistoryTypeFilter = source.HistoryTypeFilter,
+        HistoryFolderFilters = new List<string>(source.HistoryFolderFilters ?? new List<string>()),
         LaunchAtLogin = source.LaunchAtLogin,
-        CloseToTray = source.CloseToTray,
+        LastVersion = source.LastVersion, CloseToTray = source.CloseToTray, CloseToTaskbar = source.CloseToTaskbar,
         PrewarmAdjacentPreview = source.PrewarmAdjacentPreview,
         AlwaysOnTop = source.AlwaysOnTop,
         WindowWidth = source.WindowWidth,
         WindowHeight = source.WindowHeight,
         WindowLeft = source.WindowLeft,
-        WindowTop = source.WindowTop
+        WindowTop = source.WindowTop,
+        EdgeDockEnabled = source.EdgeDockEnabled,
+        DockedEdge = source.DockedEdge,
+        EdgeDockPinned = source.EdgeDockPinned
     };
 
     private void SortAndTrim()
     {
         items.Sort((left, right) => left.IsPinned != right.IsPinned
             ? right.IsPinned.CompareTo(left.IsPinned) : right.CreatedAt.CompareTo(left.CreatedAt));
-        while (items.Count > Settings.MaxItems)
-        {
-            int unpinned = items.FindLastIndex(item => !item.IsPinned);
-            items.RemoveAt(unpinned >= 0 ? unpinned : items.Count - 1);
-        }
+        // Favorites take no place in the limit. The rest go by how long they have been kept, oldest first; pinned ones stay.
+        int excess = items.Count(item => !item.IsFavorite) - Settings.MaxItems;
+        if (excess <= 0) return;
+        var leaving = items.AsEnumerable().Reverse().Where(item => !item.IsFavorite && !item.IsPinned).OrderBy(item => item.RetainedFrom).Take(excess).ToHashSet();
+        items.RemoveAll(leaving.Contains);
     }
 
     private bool IsDuplicate(ClipItem left, ClipItem right)
@@ -420,9 +493,9 @@ public sealed class HistoryStore
         {
             ClipKind.Text => string.Equals(left.Text ?? left.Title, right.Text ?? right.Title, StringComparison.Ordinal),
             ClipKind.File => left.FilePaths.SequenceEqual(right.FilePaths, StringComparer.OrdinalIgnoreCase),
-            ClipKind.Image => !string.IsNullOrWhiteSpace(left.SourcePath) && !string.IsNullOrWhiteSpace(right.SourcePath)
-                ? string.Equals(left.SourcePath, right.SourcePath, StringComparison.OrdinalIgnoreCase)
-                : ImagesEqual(left.ImagePath, right.ImagePath),
+            ClipKind.Image => (!string.IsNullOrWhiteSpace(left.SourcePath) && !string.IsNullOrWhiteSpace(right.SourcePath)
+                && string.Equals(left.SourcePath, right.SourcePath, StringComparison.OrdinalIgnoreCase))
+                || ImagesEqual(left.ImagePath, right.ImagePath),
             _ => false
         };
     }
@@ -431,8 +504,21 @@ public sealed class HistoryStore
     {
         if (string.IsNullOrWhiteSpace(left) || string.IsNullOrWhiteSpace(right)) return false;
         if (string.Equals(left, right, StringComparison.OrdinalIgnoreCase)) return true;
+        // Files of different sizes cannot have equal contents; hashing every cached image on the UI
+        // thread made the first image capture after startup take seconds with a large history.
+        if (FileLength(left) is not long leftLength || FileLength(right) != leftLength) return false;
         var leftHash = ImageHash(left);
         return leftHash is not null && leftHash == ImageHash(right);
+    }
+
+    private static long? FileLength(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? info.Length : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return null; }
     }
 
     private string? ImageHash(string path)
@@ -541,8 +627,9 @@ public sealed class HistoryStore
         {
             string imagesDirectory = Path.GetFullPath(Path.Combine(DirectoryPath, "images"));
             if (!Directory.Exists(imagesDirectory) || (File.GetAttributes(imagesDirectory) & FileAttributes.ReparsePoint) != 0) return;
-            if (File.Exists(HistoryPath + ".bak") && !TryRead<List<ClipItem>>(HistoryPath + ".bak", out _)) return;
-            TryRead<List<ClipItem>>(HistoryPath + ".bak", out var backupItems);
+            // An unreadable backup may still reference images; skip cleanup rather than guess.
+            List<ClipItem>? backupItems = null;
+            if (File.Exists(HistoryPath + ".bak") && !TryRead(HistoryPath + ".bak", out backupItems)) return;
             var referenced = liveItems.Concat(backupItems ?? []).Concat(deleteUndo.SelectMany(batch => batch))
                 .Where(item => item is not null)
                 .SelectMany(item => new[] { item.ImagePath, item.SourcePath })

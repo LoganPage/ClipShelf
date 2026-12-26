@@ -13,7 +13,7 @@ public static class ThumbnailLoader
 {
     public static readonly DependencyProperty PathProperty = DependencyProperty.RegisterAttached("Path", typeof(string), typeof(ThumbnailLoader), new PropertyMetadata(null, PathChanged));
     private static readonly DependencyProperty RequestProperty = DependencyProperty.RegisterAttached("Request", typeof(CancellationTokenSource), typeof(ThumbnailLoader));
-    private static readonly SemaphoreSlim decodeSlots = new(2);
+    private static readonly SemaphoreSlim decodeSlots = new(Math.Clamp(Environment.ProcessorCount / 2, 2, 4));
     private static readonly object gate = new();
     private static readonly Dictionary<string, LinkedListNode<(string Path, BitmapImage Image)>> cache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly LinkedList<(string Path, BitmapImage Image)> recent = new();

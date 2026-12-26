@@ -46,7 +46,10 @@ internal sealed class PreviewCacheService : IDisposable
             await diskWriter.WaitAsync(); string? temporary = null;
             try {
                 using var timing = PreviewMetrics.Measure("cache-write"); Directory.CreateDirectory(Root); string destination = DiskPath(key); temporary = destination + "." + Guid.NewGuid().ToString("N") + ".pending";
-                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(page.Image)); using (var output = File.Create(temporary)) encoder.Save(output);
+                // Packing a picture holds it the whole time, and the window that wants to show it would wait: a copy is packed.
+                var from = page.Image; int row = (from.PixelWidth * from.Format.BitsPerPixel + 7) / 8; var pixels = new byte[row * from.PixelHeight]; from.CopyPixels(pixels, row, 0);
+                var copy = BitmapSource.Create(from.PixelWidth, from.PixelHeight, from.DpiX, from.DpiY, from.Format, from.Palette, pixels, row); copy.Freeze(); // Not a WriteableBitmap: made here, it and the window waited for each other for good.
+                var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(copy)); using (var output = File.Create(temporary)) encoder.Save(output);
                 File.Move(temporary, destination + ".png", true); File.WriteAllText(temporary, JsonSerializer.Serialize(header)); File.Move(temporary, destination + ".json", true); CleanDisk();
             } catch { /* Disk cache is optional, never fail a preview because of it. */ }
             finally { if (temporary is not null) TryDelete(temporary); diskWriter.Release(); Interlocked.Decrement(ref diskPending); }

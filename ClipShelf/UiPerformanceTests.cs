@@ -29,9 +29,13 @@ public static class UiPerformanceTests
             Directory.CreateDirectory(directory);
             File.WriteAllText(Path.Combine(directory, "history.json"), JsonSerializer.Serialize(seed));
             File.WriteAllText(Path.Combine(directory, "settings.json"), "{\"MaxItems\":1000}");
+            var startup = Stopwatch.StartNew();
             var store = new HistoryStore(directory);
+            metrics["storeLoadMs"] = startup.Elapsed.TotalMilliseconds;
             window = new MainWindow(store, demo: true) { WindowStartupLocation = WindowStartupLocation.Manual, Left = -12000, Top = -12000, ShowActivated = false };
+            metrics["windowConstructMs"] = startup.Elapsed.TotalMilliseconds - metrics["storeLoadMs"];
             window.Show(); await Idle();
+            metrics["startupToIdleMs"] = startup.Elapsed.TotalMilliseconds;
             var list = (HistoryListBox)window.FindName("HistoryList");
             var search = (TextBox)window.FindName("SearchBox");
             var scroll = Find<ScrollViewer>(list)!;
@@ -88,7 +92,9 @@ public static class UiPerformanceTests
             search.Text = "does-not-exist-unique"; search.Text = "刚复制"; await window.PendingSearch; await Idle();
             Check(list.Items.Count == 1 && ((ClipItem)list.Items[0]).Title == "刚复制的新记录", "latest search wins after rapid typing");
             Check(list.SelectedItems.Count == 0 && scroll.VerticalOffset == 0, "query change clears selection and starts at top");
-            search.Clear(); await window.PendingSearch; await Idle();
+            var restore = Stopwatch.StartNew();
+            search.Clear(); metrics["searchClearRestoreMs"] = restore.Elapsed.TotalMilliseconds;
+            await window.PendingSearch; await Idle(); metrics["searchClearToIdleMs"] = restore.Elapsed.TotalMilliseconds;
             Check(list.Items.Count == 1000 && ReferenceEquals(list.ItemsSource, originalSource) && resets == 0, "clearing search restores rows without collection reset");
             var brush = Application.Current.Resources["SurfaceBrush"]; ThemeManager.Apply(store.Settings);
             Check(ReferenceEquals(brush, Application.Current.Resources["SurfaceBrush"]), "unchanged theme does not invalidate brushes");

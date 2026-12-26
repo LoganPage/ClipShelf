@@ -28,7 +28,6 @@ internal static class ThemeTransitionTests
             window.Show(); window.OpenSettings();
             await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
             var settings = ((ContentControl)window.FindName("SettingsContent")).Content;
-            Check(((Ellipse)window.FindName("WindowFocusLight")).Width == 10, "Focus light is 10 DIP (1.25 times original)");
             foreach (var theme in new[] { "Dark", "Light", "Dark", "Light" }) {
                 var watch = Stopwatch.StartNew(); store.Settings.Theme = theme; window.ApplyPreferences(); watch.Stop(); timings.Add(watch.Elapsed.TotalMilliseconds);
                 Check(ThemeTransition.ActiveCount <= 8, theme + ": only flat surface colors animate");
@@ -39,7 +38,7 @@ internal static class ThemeTransitionTests
             await Task.Delay(350);
             Check(ThemeTransition.ActiveCount == 0 && Application.Current.Resources.Values.OfType<SolidColorBrush>().All(b => b.IsFrozen), "Finished transition releases animation clocks and freezes colors");
             window.ApplyPreferences(); Check(ThemeTransition.ActiveCount == 0, "Unchanged theme does not capture or animate");
-            Check(((SolidColorBrush)Application.Current.Resources["BackgroundBrush"]).Color.ToString() == "#FFF6F7F9", "Final palette is exact light theme");
+            Check(((SolidColorBrush)Application.Current.Resources["BackgroundBrush"]).Color.ToString() == "#FFF3F3F3", "Final palette is exact light theme");
             store.Settings.CloseToTray = false; store.SaveSettings(); await store.FlushAsync();
             Check(!new HistoryStore(fixture).Settings.CloseToTray, "Exit behavior survives deferred persistence and reload");
         } catch (Exception ex) { error = ex.ToString(); }

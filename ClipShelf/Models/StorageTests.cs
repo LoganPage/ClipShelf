@@ -75,6 +75,16 @@ public static class StorageTests
         File.Copy(originalFile, sameImage.ImagePath);
         reopened.Add(sameImage);
         Assert(reopened.Items.Count(item => item.Kind == ClipKind.Image) == 1, "Image content deduplication", results);
+        var largerImage = new ClipItem { Kind = ClipKind.Image, Title = "different size" };
+        largerImage.ImagePath = reopened.ImagePathFor(largerImage.Id);
+        File.WriteAllBytes(largerImage.ImagePath, [1, 2, 3, 4, 5]);
+        reopened.Add(largerImage);
+        var sameSizeImage = new ClipItem { Kind = ClipKind.Image, Title = "same size, different pixels" };
+        sameSizeImage.ImagePath = reopened.ImagePathFor(sameSizeImage.Id);
+        File.WriteAllBytes(sameSizeImage.ImagePath, [4, 3, 2, 1]);
+        reopened.Add(sameSizeImage);
+        Assert(reopened.Items.Count(item => item.Kind == ClipKind.Image) == 3,
+            "Images with a different size or equal size but different bytes are not deduplicated", results);
         reopened.Remove([image.Id]);
         Assert(File.Exists(originalFile), "Deleting history preserves original files", results);
         reopened.Save();
@@ -151,8 +161,13 @@ public static class StorageTests
         snapshots.SaveSettings();
         await snapshots.FlushAsync();
         var allSettings = new HistoryStore(snapshots.DirectoryPath).Settings;
-        Assert(typeof(AppSettings).GetProperties().All(property => Equals(property.GetValue(snapshots.Settings), property.GetValue(allSettings))),
-            "Every existing preference survives deferred settings persistence", results);
+        // List-valued preferences (e.g. SyncExcludedApps) are new objects after reload: compare their contents.
+        static bool SameSetting(object? saved, object? loaded) =>
+            saved is System.Collections.IEnumerable a && loaded is System.Collections.IEnumerable b && saved is not string
+                ? a.Cast<object?>().SequenceEqual(b.Cast<object?>()) : Equals(saved, loaded);
+        var lostSettings = typeof(AppSettings).GetProperties().Where(property => !SameSetting(property.GetValue(snapshots.Settings), property.GetValue(allSettings))).Select(property => property.Name).ToArray();
+        Assert(lostSettings.Length == 0,
+            "Every existing preference survives deferred settings persistence" + (lostSettings.Length == 0 ? "" : " (lost: " + string.Join(", ", lostSettings) + ")"), results);
 
         var burst = new HistoryStore(Path.Combine(root, "burst"), deferredPersistence: true);
         for (int i = 0; i < 250; i++)
@@ -429,6 +444,56 @@ public static class StorageTests
             var nextSession = new HistoryStore(session.DirectoryPath);
             Assert(session.CanUndoDelete && !nextSession.CanUndoDelete && nextSession.UndoDelete() == 0 && nextSession.Items.Count == 0,
                 mode + " deletion undo does not cross process/session startup", results);
+
+            var pinnedCap = new HistoryStore(Path.Combine(modeDirectory, "pinned-cap"), deferred);
+            for (int p = 0; p < 3; p++) pinnedCap.Add(new ClipItem { Text = "Pinned " + p, Title = "Pinned " + p, IsPinned = true, CreatedAt = time.AddSeconds(p) });
+            for (int u = 0; u < 2; u++) pinnedCap.Add(new ClipItem { Text = "Unpinned " + u, Title = "Unpinned " + u, IsPinned = false, CreatedAt = time.AddSeconds(10 + u) });
+            int trimmed = pinnedCap.SetMaxItems(2);
+            Assert(trimmed == 2 && pinnedCap.Items.Count == 3 && pinnedCap.Items.All(item => item.IsPinned),
+                mode + " lowering MaxItems below pinned count never deletes pinned items", results);
+
+            string fpFile = Path.Combine(modeDirectory, "mid-range.bin");
+            byte[] fpBytes = new byte[100 * 1024];
+            new Random(42).NextBytes(fpBytes);
+            File.WriteAllBytes(fpFile, fpBytes);
+            string? fpBefore = WatchedFolder.Fingerprint(fpFile);
+            fpBytes[80_000] ^= 0xFF;
+            File.WriteAllBytes(fpFile, fpBytes);
+            string? fpAfter = WatchedFolder.Fingerprint(fpFile);
+            Assert(fpBefore is not null && fpAfter is not null && fpBefore != fpAfter,
+                mode + " watched-folder fingerprint covers 64KB-128KB tail bytes", results);
+
+            var dedupStore = new HistoryStore(Path.Combine(modeDirectory, "watched-img-dedup"), deferred);
+            var w1 = new ClipItem { Kind = ClipKind.Image, Title = "first.png", SourcePath = Path.Combine(modeDirectory, "a.png") };
+            w1.ImagePath = dedupStore.ImagePathFor(w1.Id);
+            File.Copy(originalScreenshot, w1.ImagePath);
+            dedupStore.Add(w1);
+            var w2 = new ClipItem { Kind = ClipKind.Image, Title = "second.png", SourcePath = Path.Combine(modeDirectory, "b.png") };
+            w2.ImagePath = dedupStore.ImagePathFor(w2.Id);
+            File.Copy(originalScreenshot, w2.ImagePath);
+            dedupStore.Add(w2);
+            Assert(dedupStore.Items.Count == 1, mode + " watched image re-saved at a new path deduplicates by image bytes", results);
+
+            var pollStore = new HistoryStore(Path.Combine(modeDirectory, "watched-poll-setting"), deferred);
+            pollStore.Settings.WatchedFolders = new List<WatchedFolder>
+            {
+                new() { Path = modeDirectory, Content = WatchedFolder.Images, PollForChanges = true },
+                new() { Path = Path.Combine(modeDirectory, "default-off"), Content = WatchedFolder.Files }
+            };
+            pollStore.SaveSettings();
+            var reloadedPoll = new HistoryStore(pollStore.DirectoryPath, deferred);
+            Assert(reloadedPoll.Settings.WatchedFolders is { Count: 2 }
+                && reloadedPoll.Settings.WatchedFolders[0].PollForChanges
+                && !reloadedPoll.Settings.WatchedFolders[1].PollForChanges
+                && reloadedPoll.Settings.WatchedFolders[0].Clone().PollForChanges,
+                mode + " watched-folder PollForChanges defaults off, clones, and round-trips through settings.json", results);
+
+            pollStore.Settings.HistoryFolderFilters = new List<string> { HistoryFolderFilter.ClipboardOnly, modeDirectory };
+            pollStore.SaveSettings();
+            var reloadedFilter = new HistoryStore(pollStore.DirectoryPath, deferred);
+            Assert(reloadedFilter.Settings.HistoryFolderFilters.Count == 2
+                && reloadedFilter.Settings.HistoryFolderFilters[0] == HistoryFolderFilter.ClipboardOnly,
+                mode + " HistoryFolderFilters round-trips through settings.json", results);
         }
 
         var failing = new HistoryStore(Path.Combine(root, "deferred-undo-write-failure"), deferredPersistence: true);

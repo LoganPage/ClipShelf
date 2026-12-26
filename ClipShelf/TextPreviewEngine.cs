@@ -114,13 +114,25 @@ internal sealed class TextChunkReader
             }
             char[] chars = new char[ChunkCharacters];
             var decoder = encoding.Encoding.GetDecoder();
-            bool atEnd = startByte + read >= stream.Length;
-            try { decoder.Convert(bytes, 0, read, chars, 0, chars.Length, atEnd, out int bytesUsed, out int charsUsed, out _);
+            bool fileExhausted = startByte + read >= stream.Length;
+            try {
+                decoder.Convert(bytes, 0, read, chars, 0, chars.Length, false, out int bytesUsed, out int charsUsed, out _);
+                bool reachedFileEnd = fileExhausted && bytesUsed == read;
+                if (reachedFileEnd)
+                {
+                    char[] tail = new char[4];
+                    decoder.Convert(Array.Empty<byte>(), 0, 0, tail, 0, tail.Length, true, out _, out int flushedChars, out _);
+                    if (flushedChars > 0 && charsUsed + flushedChars <= chars.Length)
+                    {
+                        Array.Copy(tail, 0, chars, charsUsed, flushedChars);
+                        charsUsed += flushedChars;
+                    }
+                }
                 token.ThrowIfCancellationRequested();
                 if (read > 0 && bytesUsed == 0) throw new PreviewException("EncodingError", "无法可靠识别文本编码，未显示可能产生乱码的内容。");
                 // Keep a CR at a segment boundary for the next read so CRLF is never
                 // normalized into two line breaks merely because it crossed a chunk.
-                if (!atEnd && charsUsed > 0 && chars[charsUsed - 1] == '\r') { charsUsed--; bytesUsed -= encoding.Encoding.GetByteCount("\r"); }
+                if (!reachedFileEnd && charsUsed > 0 && chars[charsUsed - 1] == '\r') { charsUsed--; bytesUsed -= encoding.Encoding.GetByteCount("\r"); }
                 string text = TextLineIndex.NormalizeNewlines(new string(chars, 0, charsUsed));
                 var after = new FileInfo(identity.Path);
                 if (!after.Exists || after.Length != identity.Size || after.LastWriteTimeUtc.Ticks != identity.Modified)

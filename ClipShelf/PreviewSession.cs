@@ -81,11 +81,22 @@ internal sealed class PreviewSession : IAsyncDisposable
     }
     internal void NavigateRecord(int direction)
     {
-        if (closed || direction == 0) return;
-        int next = Index + Math.Sign(direction);
+        if (direction != 0) ShowIndex(Index + Math.Sign(direction));
+    }
+    /// <summary>Goes straight to a record of this preview; false when it is not one of them.</summary>
+    internal bool ShowRecord(Guid id)
+    {
+        for (int index = 0; index < items.Count; index++) if (items[index].Id == id) { ShowIndex(index); return !closed; }
+        return false;
+    }
+    private void ShowIndex(int next)
+    {
+        if (closed) return;
         if (next < 0 || next >= items.Count || next == Index) return;
         if (identity is not null) rememberedPages[identity.Id] = Page;
-        StopWatching(); Index = next; identity = null; Count = Page = 0; CountFinal = true; ZoomFactor = 1; cache.SetActiveDocument(null); Load(reidentify: true);
+        StopWatching(); Index = next; identity = null; Count = Page = 0; CountFinal = true; ZoomFactor = 1; cache.SetActiveDocument(null);
+        Track(renderer.ReleaseOthersAsync(null));
+        Load(reidentify: true);
     }
     internal void NavigatePage(int delta) => SetPage(CountFinal ? BoundPage(Page + delta, Count) : Math.Clamp(Page + delta, 0, 999));
     internal void SetPage(int page)
@@ -165,7 +176,7 @@ internal sealed class PreviewSession : IAsyncDisposable
                 if (!Accepts(sheetStamp)) return;
                 PresentedSpreadsheet = sheet; Presented = null; PresentedText = null; PresentedTextViewModel = null;
                 Page = sheet.SheetIndex; Count = sheet.SheetCount; CountFinal = true; rememberedPages[sheet.DocumentId] = Page;
-                Loading = false; Changed?.Invoke(); return;
+                Loading = false; Changed?.Invoke(); ScheduleWarmup(token); return;
             }
             var stamp = CurrentRequest;
             int renderWidth = RenderWidth; double zoom = ZoomFactor;
@@ -186,7 +197,7 @@ internal sealed class PreviewSession : IAsyncDisposable
             if (format != PreviewFormat.Image) prefetch = Track(PrefetchAsync(identity!, Page, Count, renderWidth, zoom, token));
             else ScheduleWarmup(token);
         } catch (OperationCanceledException) { }
-        catch (Exception error) { if (!closed && revision == version) { Error = PreviewException.From(error); Loading = false; Changed?.Invoke(); } }
+        catch (Exception error) { if (!closed && revision == version) { Error = PreviewException.From(error); Loading = false; Changed?.Invoke(); ScheduleWarmup(token); } }
     }
     private async Task LoadTextSegmentAsync(TextPreviewViewModel view, int direction, long revision, CancellationToken token)
     {
@@ -214,8 +225,9 @@ internal sealed class PreviewSession : IAsyncDisposable
         try {
             PreviewRenderScheduler.Priority.Value = 1;
             await Task.Delay(80, token);
-            foreach (int neighbor in new[] { page + 1, page - 1 }) if (neighbor >= 0 && (neighbor < count || !CountFinal)) await renderer.RenderViewportAsync(document, neighbor, width, PixelDpi, version, token, zoom);
+            // The first page of the next record is wanted sooner than the pages around this one are finished.
             ScheduleWarmup(token);
+            foreach (int neighbor in new[] { page + 1, page - 1 }) if (neighbor >= 0 && (neighbor < count || !CountFinal)) await renderer.RenderViewportAsync(document, neighbor, width, PixelDpi, version, token, zoom);
             var stamp = CurrentRequest;
             int? completeCount = !CountFinal ? await renderer.CompletePaginationAsync(document, token) : null;
             if (completeCount is int total && identity?.Id == document.Id && Accepts(stamp)) { Count = total; CountFinal = true; Changed?.Invoke(); }
@@ -229,7 +241,7 @@ internal sealed class PreviewSession : IAsyncDisposable
     private async Task PrewarmAdjacentAsync(int sourceIndex, long revision, CancellationToken token)
     {
         try {
-            await Task.Delay(180, token);
+            await Task.Delay(60, token);
             foreach (int neighbor in new[] { sourceIndex - 1, sourceIndex + 1 }) {
                 token.ThrowIfCancellationRequested();
                 if (revision != version || neighbor < 0 || neighbor >= items.Count) return;
@@ -267,7 +279,7 @@ internal sealed class PreviewSession : IAsyncDisposable
                 if (dispatcher is null || dispatcher.HasShutdownStarted) return;
                 dispatcher.BeginInvoke(new Action(() => {
                     if (closed || identity?.Id != document.Id) return;
-                    version++; request?.Cancel(); Loading = false; Error = new PreviewException("Changed", "文件已发生修改、移动或删除，请重试以重新加载。"); StopWatching(); Changed?.Invoke();
+                    version++; request?.Cancel(); Loading = false; Error = new PreviewException("Changed", "文件已发生修改、移动或删除，请重试以重新加载。"); StopWatching(); Track(renderer.ReleaseOthersAsync(null)); Changed?.Invoke();
                 }));
             }
             watcher.Changed += ChangedFile; watcher.Deleted += ChangedFile; watcher.Renamed += ChangedFile; watcher.EnableRaisingEvents = true;

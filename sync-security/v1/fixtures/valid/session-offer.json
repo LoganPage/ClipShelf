@@ -1,0 +1,41 @@
+{
+  "fixtureVersion": 1,
+  "scenario": "session_offer",
+  "setup": {
+    "endpoint": {
+      "localRole": "responder",
+      "localDeviceId": "20000000-0000-4000-8000-000000000002",
+      "localIdentityAvailable": true,
+      "trustedPeer": {
+        "deviceId": "10000000-0000-4000-8000-000000000001",
+        "pinnedIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+        "revoked": false
+      }
+    }
+  },
+  "operations": [
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "sessionOffer",
+        "messageId": "00000000-0000-4000-8000-000000000006",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "sessionHandshakeId": "_-7dzLuqmYh3ZlVEMyIRAA",
+          "initiatorDeviceId": "10000000-0000-4000-8000-000000000001",
+          "responderDeviceId": "20000000-0000-4000-8000-000000000002",
+          "initiatorIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+          "initiatorEphemeralPublicKey": "BLrOdSMdbiWFL0W-RPNbPchBeokh7dW5BePBrMHqU5oKezpwFwReHJtoe3ggbjX2KcivfIyS5nhLwSAV8BiZPlE",
+          "initiatorNonce": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8",
+          "initiatorSignature": "U4VpguZH2mwlHGUgIo0uoPYE-6iwFsxeKfezvZHJ6jBosonZOgY9hm8oeS6SRENM0FwVcb1tAIZlDqMYZvlUXw"
+        }
+      }
+    }
+  ],
+  "expected": {
+    "accepted": true,
+    "finalState": "offer"
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "fixtureVersion": 1,
+  "scenario": "pairing_failure_new_attempt",
+  "setup": {
+    "keyAttempts": [
+      "primary",
+      "pairingRecovery"
+    ]
+  },
+  "operations": [
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "pairingOffer",
+        "messageId": "00000000-0000-4000-8000-000000000001",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "pairingId": "ABEiM0RVZneImaq7zN3u_w",
+          "initiatorDeviceId": "10000000-0000-4000-8000-000000000001",
+          "role": "initiator",
+          "initiatorIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+          "initiatorEphemeralPublicKey": "BOUBXYID8sj42MnxnyS_1-gBZ5Rx_w3TKKs3kHQ2Hyof12wHt04bQtaDpadkHT2TG1KNU06iV0u0-Zcca6wXHzQ",
+          "initiatorNonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "expiresInSeconds": 120
+        }
+      }
+    },
+    {
+      "kind": "assertSecurityState",
+      "state": "offer",
+      "pairingMaterialsCleared": false,
+      "sessionMaterialsCleared": true,
+      "ephemeralKeysReleased": false
+    },
+    {
+      "kind": "receiveExpectedError",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "pairingResponse",
+        "messageId": "00000000-0000-4000-8000-000000000002",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "pairingId": "ABEiM0RVZneImaq7zN3u_w",
+          "initiatorDeviceId": "10000000-0000-4000-8000-000000000001",
+          "responderDeviceId": "20000000-0000-4000-8000-000000000002",
+          "initiatorRole": "initiator",
+          "responderRole": "responder",
+          "initiatorIdentityPublicKey": "BEEsn34yayC46KHy7QCyzCPZpv53x8IeKhle9Reu_gGVmJ3cTxcskpGR4wHZMWzDhBsbMjnWX-KiJG_nh5Wi5rI",
+          "responderIdentityPublicKey": "BIXjRD7_8ukLPRbAm9U599aiSZtf42Vmzf8R9MuUYgFL6qXPa0K54ZaKb81VjpFt7Gw8bvp7VUpgygM8k5vV5M4",
+          "initiatorEphemeralPublicKey": "BOUBXYID8sj42MnxnyS_1-gBZ5Rx_w3TKKs3kHQ2Hyof12wHt04bQtaDpadkHT2TG1KNU06iV0u0-Zcca6wXHzQ",
+          "responderEphemeralPublicKey": "BJ3wKGLn9RZKbprM1pK8Ve2opVgCvFG8ntkVKLlDfYEvjhA3D1_m06asGrg8v11Yaiq4-ufPcyutfSvZE_6KQus",
+          "initiatorNonce": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+          "responderNonce": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8",
+          "responderSignature": "XtJs2brRW25u1nExMf8M5UBkICcuSzCqcukNNqsSvqJmIYcXEDKNSTg56f-wVFGhSASHQT5uABhmgkp4Unq2nw"
+        }
+      },
+      "errorCode": "invalid_signature"
+    },
+    {
+      "kind": "assertSecurityState",
+      "state": "failed",
+      "pairingMaterialsCleared": true,
+      "sessionMaterialsCleared": true,
+      "ephemeralKeysReleased": true
+    },
+    {
+      "kind": "resetPairing"
+    },
+    {
+      "kind": "assertSecurityState",
+      "state": "idle",
+      "pairingMaterialsCleared": true,
+      "sessionMaterialsCleared": true,
+      "ephemeralKeysReleased": true
+    },
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "pairingOffer",
+        "messageId": "00000000-0000-4000-8000-000000000013",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "pairingId": "Dx4tPEtaaXiHlqW0w9Lh8A",
+          "initiatorDeviceId": "30000000-0000-4000-8000-000000000003",
+          "role": "initiator",
+          "initiatorIdentityPublicKey": "BBb55SuLqP8yK4wGqIxq-bHikdFISeRREPfPkucHeOAqlgtMKn1u6iujyWzTE1y_KjQq3DtmdD1dkYPjd8fz598",
+          "initiatorEphemeralPublicKey": "BGBTjGBbBNGvj3f8Cp11urE8KQaZ42WxV6LLi3CgLrghc1cY4ZIjsv9JSHTM5UCvlU5OhAgZXih1c9AexJAPUc4",
+          "initiatorNonce": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+          "expiresInSeconds": 120
+        }
+      }
+    },
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "pairingResponse",
+        "messageId": "00000000-0000-4000-8000-000000000014",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "syncProtocolVersion": 1,
+          "pairingId": "Dx4tPEtaaXiHlqW0w9Lh8A",
+          "initiatorDeviceId": "30000000-0000-4000-8000-000000000003",
+          "responderDeviceId": "40000000-0000-4000-8000-000000000004",
+          "initiatorRole": "initiator",
+          "responderRole": "responder",
+          "initiatorIdentityPublicKey": "BBb55SuLqP8yK4wGqIxq-bHikdFISeRREPfPkucHeOAqlgtMKn1u6iujyWzTE1y_KjQq3DtmdD1dkYPjd8fz598",
+          "responderIdentityPublicKey": "BHz1P-8ekY26cQJi3r-PSoGRWS_1w2Oat-o_0w9SUIPljWHnc87pYLXVQ9qS9LHMhgcCdlcrg681QHiQOV-LUik",
+          "initiatorEphemeralPublicKey": "BGBTjGBbBNGvj3f8Cp11urE8KQaZ42WxV6LLi3CgLrghc1cY4ZIjsv9JSHTM5UCvlU5OhAgZXih1c9AexJAPUc4",
+          "responderEphemeralPublicKey": "BIcjZnXWMphSZq7RaneiV9z7KMBcXLIvGNSPU8bqCuy-QkdNK57zQjaFDAVW8w3KwtZASr0BfvWvvZHiT-rwzkY",
+          "initiatorNonce": "gIGCg4SFhoeIiYqLjI2Oj5CRkpOUlZaXmJmam5ydnp8",
+          "responderNonce": "4OHi4-Tl5ufo6err7O3u7_Dx8vP09fb3-Pn6-_z9_v8",
+          "responderSignature": "DSQYHnmovmM8IBmGqk9HTZSEtmIVSvn-ljxH9gcRyrcQiMDkKChQuRG6QSPwdt3hEDOhkOyGMpCQ-lhSoFbKug"
+        }
+      }
+    },
+    {
+      "kind": "assertSecurityState",
+      "state": "awaitinguserconfirmation",
+      "pairingMaterialsCleared": false,
+      "sessionMaterialsCleared": true,
+      "ephemeralKeysReleased": true
+    },
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "pairingConfirmation",
+        "messageId": "00000000-0000-4000-8000-000000000015",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "pairingId": "Dx4tPEtaaXiHlqW0w9Lh8A",
+          "confirmerRole": "initiator",
+          "signature": "3f5H_TFz0-BLFx9dyIPosaBZQc2uoyntWWgdn9SZw3OsXR1Inbnd6oCNmv4sxKXLRwXqLhTHbFYHmEDdIpPJ3g",
+          "confirmationMac": "lG9nnPSNF_FNEa3i8hGDIBqlhaLIkrso_31gquH3Igc"
+        }
+      }
+    },
+    {
+      "kind": "receive",
+      "message": {
+        "securityProtocolVersion": 1,
+        "messageType": "pairingConfirmation",
+        "messageId": "00000000-0000-4000-8000-000000000016",
+        "sentAtUtc": "2026-10-09T00:00:00.000Z",
+        "body": {
+          "pairingId": "Dx4tPEtaaXiHlqW0w9Lh8A",
+          "confirmerRole": "responder",
+          "signature": "DSQYHnmovmM8IBmGqk9HTZSEtmIVSvn-ljxH9gcRyrcQiMDkKChQuRG6QSPwdt3hEDOhkOyGMpCQ-lhSoFbKug",
+          "confirmationMac": "aH36YYcdLx5bsagh8-ux-j3urch8JAw8HqpEQXs2IFc"
+        }
+      }
+    },
+    {
+      "kind": "assertSecurityState",
+      "state": "confirmed",
+      "pairingMaterialsCleared": true,
+      "sessionMaterialsCleared": true,
+      "ephemeralKeysReleased": true
+    }
+  ],
+  "expected": {
+    "accepted": true,
+    "finalState": "confirmed"
+  }
+}

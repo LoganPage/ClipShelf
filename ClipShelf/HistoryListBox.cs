@@ -43,7 +43,7 @@ public sealed class HistoryListBox : ListBox
         IsVisibleChanged += (_, _) => { if (!IsVisible) CancelWheelMotion(); };
         IsEnabledChanged += (_, _) => { if (!IsEnabled) CancelWheelMotion(); };
         PreviewMouseDown += (_, _) => CancelWheelMotion();
-        PreviewKeyDown += (_, _) => CancelWheelMotion();
+        PreviewKeyDown += (_, e) => { if (!IsModifierKey(e.Key == Key.System ? e.SystemKey : e.Key)) CancelWheelMotion(); };
         PreviewTouchDown += (_, _) => CancelWheelMotion();
         ManipulationStarting += (_, _) => CancelWheelMotion();
     }
@@ -66,7 +66,7 @@ public sealed class HistoryListBox : ListBox
     /// <summary>Stop at the current scroll position before a new selection/navigation intent.</summary>
     public void CancelWheelMotion()
     {
-        dragScrollOffset = null;
+        dragScrollOffset = null; glide = null;
         StopRendering();
         double current = wheelPanel?.VerticalOffset ?? 0;
         // InvalidateMeasure may not have presented the last request yet. Stop at the
@@ -79,6 +79,20 @@ public sealed class HistoryListBox : ListBox
     public override void OnApplyTemplate()
     {
         DetachScrollParts(); base.OnApplyTemplate(); FindScrollParts();
+    }
+
+    // The panel keeps a retired row among its children until some later measure. Still visible, it holds every other
+    // row at its old width after the window has shrunk, and may be drawn just outside the live rows.
+    protected override void ClearContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.ClearContainerForItemOverride(element, item);
+        if (RuntimeFeatureSwitches.PanelLayout && element is UIElement row) row.Visibility = Visibility.Collapsed;
+    }
+
+    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+    {
+        if (RuntimeFeatureSwitches.PanelLayout) element.ClearValue(VisibilityProperty);
+        base.PrepareContainerForItemOverride(element, item);
     }
 
     protected override void OnItemsChanged(NotifyCollectionChangedEventArgs e)
@@ -113,11 +127,35 @@ public sealed class HistoryListBox : ListBox
 
     // Ctrl/Shift belong to selection; holding them must not switch wheel physics.
     internal static bool UsesNativeWheel(ModifierKeys modifiers, bool stylus) => stylus || (modifiers & (ModifierKeys.Alt | ModifierKeys.Windows)) != 0;
+    internal static bool IsModifierKey(Key key) => key is Key.LeftCtrl or Key.RightCtrl
+        or Key.LeftShift or Key.RightShift or Key.LeftAlt or Key.RightAlt or Key.LWin or Key.RWin;
 
     // Also used by the isolated rendering probe; never synthesizes a system input event.
+    internal bool IsGliding => wheelMotion.IsActive || glide is not null;
+    private (double From, double Seconds, double Elapsed)? glide;
+
+    /// <summary>One uninterrupted way back to the first record: fastest at once, slower all the way. Farther takes a little longer.</summary>
+    internal bool GlideToTop()
+    {
+        if (!FindScrollParts() || wheelPanel is null || !MotionPolicy.Allows(MotionDomain.DirectManipulation)) return false;
+        double from = hasRequestedOffset ? requestedOffset : wheelPanel.VerticalOffset;
+        CancelWheelMotion();
+        if (from <= 0) return true;
+        // From very far only the last screens are travelled: at the speed of the whole way nothing could be read, and every picture would need several new rows.
+        from = Math.Min(from, wheelPanel.ViewportHeight * GlideReach);
+        glide = (from, GlideSeconds(from, wheelPanel.ViewportHeight) * 1.25, 0);
+        wheelClock.Start(); CompositionTarget.Rendering += RenderWheelFrame; rendering = true;
+        return true;
+    }
+
+    private const double GlideReach = 4;
+    internal static double GlideSeconds(double distance, double viewport) => Math.Clamp(.4 + .16 * Math.Log2(1 + distance / Math.Max(1, viewport)), .4, 1.2);
+    // Cubic: the speed falls evenly to nothing, without a long crawl at the end.
+    internal static double GlideOffset(double from, double progress) => from * Math.Pow(1 - Math.Clamp(progress, 0, 1), 3);
     internal bool HandleWheelDelta(int delta, bool directInput = false)
     {
         dragScrollOffset = null;
+        if (glide is not null) CancelWheelMotion(); // The wheel takes over where the glide is.
         if (delta == 0 || !FindScrollParts() || wheelPanel is null || wheelViewer is null
             || !wheelViewer.CanContentScroll || VirtualizingPanel.GetScrollUnit(this) != ScrollUnit.Pixel) return false;
         double distance = WheelScrollMotion.WheelDistance(delta, SystemParameters.WheelScrollLines, wheelPanel.ViewportHeight);
@@ -179,6 +217,16 @@ public sealed class HistoryListBox : ListBox
         if (!IsVisible || !IsEnabled || !IsLoaded || wheelPanel is null || !MotionPolicy.Allows(MotionDomain.DirectManipulation)
             || IsMouseCaptureWithin)
         { CancelWheelMotion(); return; }
+        if (glide is { } way)
+        {
+            // A slow frame delays the glide; it never makes it leap.
+            way.Elapsed += Math.Min(elapsed, 1.0 / 28);
+            double offset = GlideOffset(way.From, way.Elapsed / way.Seconds);
+            glide = offset < .3 ? null : way;
+            RequestOffset(glide is null ? 0 : offset); wheelMotion.Reset(requestedOffset, MaximumOffset);
+            if (glide is null) StopRendering();
+            return;
+        }
         RequestOffset(wheelMotion.Advance(elapsed, MaximumOffset));
         if (!wheelMotion.IsActive) StopRendering();
     }
@@ -215,6 +263,8 @@ public sealed class HistoryListBox : ListBox
     private void OnWheelScrollChanged(object sender, ScrollChangedEventArgs e)
     {
         if (!ReferenceEquals(e.OriginalSource, wheelViewer)) return;
+        // Estimated heights change while far records are first laid out; the glide still ends at the top.
+        if (glide is not null && e.ViewportHeightChange == 0 && e.ViewportWidthChange == 0 && (e.ExtentHeightChange != 0 || Math.Abs(wheelPanel!.VerticalOffset - requestedOffset) <= 1)) return;
         if (e.ExtentHeightChange != 0 || e.ViewportHeightChange != 0 || e.ViewportWidthChange != 0)
         { CancelWheelMotion(); return; }
         if (e.VerticalChange == 0 || wheelPanel is null) return;
@@ -227,7 +277,7 @@ public sealed class HistoryListBox : ListBox
         // position. Small layout rounding differences in our own request are harmless.
         if (hasRequestedOffset && Math.Abs(wheelPanel.VerticalOffset - requestedOffset) <= 1)
         { hasRequestedOffset = false; return; }
-        if (wheelMotion.IsActive) CancelWheelMotion();
+        if (IsGliding) CancelWheelMotion();
         hasRequestedOffset = false;
     }
 

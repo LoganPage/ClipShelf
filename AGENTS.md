@@ -6,6 +6,12 @@
 - Run the existing test and Release build workflows before packaging a release.
 - Do not publish or upload releases unless the user explicitly requests it.
 
+## Interface design
+
+- Read `DESIGN.md` before changing anything the user sees, and use its values. Explicit decisions of the user listed there win over the reference system.
+- After a visual change, look at captures of the light and dark themes and of the smallest window, not only at test results.
+- Claude Code: the `clipshelf-design` skill in `.claude/skills/` walks through this.
+
 ## Prompt and collaboration guidelines
 
 - Write one independently deliverable objective per prompt. Split larger features into runnable stages; do not mix a diagnosis, implementation, release, and unrelated cleanup without an explicit reason.

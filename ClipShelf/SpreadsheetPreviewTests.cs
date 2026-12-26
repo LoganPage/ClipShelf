@@ -84,6 +84,16 @@ internal static class SpreadsheetPreviewTests
         var nextSheet = await service.ReadAsync(DocumentIdentity.Read(writerCached), 1, default);
         check(nextSheet.SheetName == "第二工作表" && nextSheet.Rows[0].Cells[0] == "第二页中文" && !nextSheet.MissingFormulaCache,
             "Writer-shaped XLSX second worksheet remains readable");
+
+        string edgeCase = Path.Combine(root, "edge-formats.xlsx");
+        using (var file = File.Create(edgeCase)) using (var zip = new ZipArchive(file, ZipArchiveMode.Create)) {
+            Add(zip, "xl/workbook.xml", "<workbook xmlns:r='http://schemas.openxmlformats.org/officeDocument/2006/relationships'><sheets><sheet name='Edge' r:id='s1'/></sheets></workbook>");
+            Add(zip, "xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id='s1' Type='http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet' Target='worksheets/sheet1.xml'/></Relationships>");
+            Add(zip, "xl/styles.xml", "<styleSheet><numFmts><numFmt numFmtId='164' formatCode='[Red]0.00'/><numFmt numFmtId='164' formatCode='[Red]#,##0.00'/></numFmts><cellXfs><xf numFmtId='0'/><xf numFmtId='164'/></cellXfs></styleSheet>");
+            Add(zip, "xl/worksheets/sheet1.xml", "<worksheet><sheetData><row r='1'><c r='A1' s='1'><v>123.45</v></c><c r='ZZZZZZZZ1'><v>9</v></c></row></sheetData></worksheet>");
+        }
+        var edge = await service.ReadAsync(DocumentIdentity.Read(edgeCase), 0, default);
+        check(edge.Rows[0].Cells[0] == "123.45" && edge.Truncated, "XLSX [Red] format is not misclassified as a date, duplicate numFmtId succeeds, and huge column name does not overflow");
     }
     private static void WriteWriterShapeWorkbook(string path, bool cached)
     {
