@@ -117,7 +117,7 @@ public sealed class SmoothScrollViewer : ScrollViewer
         // precision wheel does not alternate between tiny jumps and idle frames.
         motion.ResponseFrequency = RuntimeFeatureSwitches.WheelResponse
             ?? WheelScrollMotion.DefaultResponseFrequency;
-        motion.LaunchRatio = RuntimeFeatureSwitches.WheelLaunch ?? WheelScrollMotion.DefaultLaunchRatio;
+        motion.LaunchRatio = RuntimeFeatureSwitches.WheelLaunch ?? WheelScrollMotion.AppLaunchRatio;
         double current = hasRequest ? requestedOffset : scrollInfo.VerticalOffset;
         if (directInput || !MotionPolicy.Allows(MotionDomain.DirectManipulation))
         {

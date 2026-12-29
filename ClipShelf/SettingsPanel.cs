@@ -58,16 +58,20 @@ public sealed partial class SettingsPanel : UserControl
     {
         var updates = Card(Section("版本与更新"));
         if (!Simple) updates.Children.Add(Label($"ClipShelf for Windows {WindowsUpdateService.CurrentVersion}", "检查开发者在 GitHub 发布的 Windows 新版（含体验版）。不会自动下载或安装。"));
+        if (Simple) AddUpdateStage(updates);
+        else
+        {
         var updateStatus = Note(owner.UpdateStatus);
-        updateStatus.MinHeight = 36; HideWhen(updateStatus, "点击检查更新，查看是否有新版。"); if (!Simple) updates.Children.Add(updateStatus);
+        updateStatus.MinHeight = 36; HideWhen(updateStatus, "点击检查更新，查看是否有新版。"); updates.Children.Add(updateStatus);
         var updateButton = Button(owner.UpdateActionLabel, () => owner.RunUpdateAction());
         updateButton.Name = "CheckForUpdatesButton";
         updateButton.HorizontalAlignment = HorizontalAlignment.Left; Framed(updateButton);
-        if (Simple) { updates.Children.Add(Row("ClipShelf " + WindowsUpdateService.CurrentVersion, updateButton)); updates.Children.Add(updateStatus); } else updates.Children.Add(updateButton);
+        updates.Children.Add(updateButton);
         void RefreshUpdate() { updateStatus.Text = owner.UpdateStatus; updateButton.Content = owner.UpdateActionLabel; updateButton.IsEnabled = !owner.UpdateInstalling; }
         Loaded += (_, _) => { owner.UpdateChanged += RefreshUpdate; RefreshUpdate(); };
         Unloaded += (_, _) => owner.UpdateChanged -= RefreshUpdate;
-        if (!Simple) updates.Children.Add(Note("下载后校验完整性，备份历史和设置，再重启完成覆盖安装。"));
+        updates.Children.Add(Note("下载后校验完整性，备份历史和设置，再重启完成覆盖安装。"));
+        }
         var appearance = Section("外观");
         var themeCard = Card(appearance);
         themeCard.Children.Add(Label("应用主题", "选择浅色、深色，或与 Windows 保持一致。"));

@@ -7,27 +7,31 @@ using System.Windows.Media;
 
 namespace ClipShelf;
 
-/// <summary>A number inside a line of text. When it changes, only the digits that differ roll: up for more, down for fewer.</summary>
+/// <summary>
+/// A number inside a line of text that counts like a milometer: it runs on from wherever it has got to, so that changes in quick
+/// succession, as in a drag over many records, make one movement. Every digit has the same room; only another digit more or less is new layout.
+/// </summary>
 internal sealed class RollingNumber : FrameworkElement
 {
-    private string from = "", to = "";
-    private double progress = 1;
-    private bool more = true;
+    /// <summary>Further than this is not counted through one by one.</summary>
+    private const int Farthest = 9;
+    private double at;
 
-    private bool settled;
-    /// <summary>As wide as when it has come to rest, while what holds it finds out how large it will be.</summary>
-    internal bool Settled { set { settled = value; InvalidateMeasure(); } }
     internal int Value { get; private set; } = -1;
+    /// <summary>What is seen just now, between two numbers while it rolls.</summary>
+    internal double Shown => at;
 
     internal void Set(int value, bool roll)
     {
         if (value == Value) return;
-        more = value > Value; from = Value < 0 ? "" : to; to = value.ToString(CultureInfo.InvariantCulture); Value = value;
-        if (!roll || from.Length == 0 || !IsLoaded || !IsVisible || !MotionPolicy.Allows(MotionDomain.MicroInteraction)) { MotionDriver.Current.Cancel(this); Show(1); return; }
-        Show(0);
-        MotionDriver.Current.Animate(this, "roll", 0, 1, MotionTokens.Roll, Show);
-        void Show(double at) { progress = at; InvalidateMeasure(); InvalidateVisual(); }
+        bool first = Value < 0; int digits = Digits(Value); Value = value; if (first || digits != Digits(value)) InvalidateMeasure();
+        if (!roll || first || !IsLoaded || !IsVisible || !MotionPolicy.Allows(MotionDomain.MicroInteraction)) { MotionDriver.Current.Cancel(this); Show(value); return; }
+        if (Math.Abs(value - at) > Farthest) { MotionDriver.Current.Cancel(this, "roll"); Show(value - Math.Sign(value - at) * Farthest); }
+        MotionDriver.Current.Animate(this, "roll", at, value, MotionTokens.Roll, Show, () => Show(Value));
     }
+
+    private void Show(double value) { at = Math.Max(0, value); InvalidateVisual(); }
+    private static int Digits(int value) => value < 10 ? 1 : (int)Math.Floor(Math.Log10(value)) + 1;
 
     private FormattedText Text(string text) => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight,
         new Typeface(TextElement.GetFontFamily(this), TextElement.GetFontStyle(this), TextElement.GetFontWeight(this), TextElement.GetFontStretch(this)),
@@ -35,25 +39,27 @@ internal sealed class RollingNumber : FrameworkElement
 
     protected override Size MeasureOverride(Size available)
     {
-        var next = Text(to); double was = from.Length == 0 ? next.WidthIncludingTrailingWhitespace : Text(from).WidthIncludingTrailingWhitespace;
-        TextBlock.SetBaselineOffset(this, next.Baseline);
-        return new Size(Math.Max(0, was + (next.WidthIncludingTrailingWhitespace - was) * (settled ? 1 : Math.Clamp(progress, 0, 1))), next.Height);
+        var digit = Text("0"); TextBlock.SetBaselineOffset(this, digit.Baseline);
+        return new Size(digit.WidthIncludingTrailingWhitespace * Digits(Math.Max(0, Value)), digit.Height);
     }
 
     protected override void OnRender(DrawingContext drawing)
     {
-        if (progress >= 1) { drawing.DrawText(Text(to), new Point()); return; }
-        double height = ActualHeight, shift = (more ? 1 : -1) * height, x = ActualWidth;
-        drawing.PushClip(new RectangleGeometry(new Rect(RenderSize)));
-        // From the right, so that units stay under units when the number grows by a digit.
-        for (int place = 0; place < Math.Max(from.Length, to.Length); place++)
+        var zero = Text("0"); double room = zero.WidthIncludingTrailingWhitespace, height = zero.Height, part = at - Math.Floor(at); long low = (long)Math.Floor(at);
+        if (part < .002) part = 0; else if (part > .998) { part = 0; low++; }
+        if (part > 0) drawing.PushClip(new RectangleGeometry(new Rect(-1, 0, ActualWidth + 2, height)));
+        // From the right, so that units stay under units. A digit turns only while all to the right of it go from nine to nought.
+        long unit = 1;
+        for (int place = 0; place == 0 || low + 1 >= unit; place++, unit *= 10)
         {
-            string old = place < from.Length ? from[^(place + 1)].ToString() : "", now = place < to.Length ? to[^(place + 1)].ToString() : "";
-            var face = Text(now.Length > 0 ? now : old); x -= face.WidthIncludingTrailingWhitespace;
-            if (old == now) { drawing.DrawText(face, new Point(x, 0)); continue; }
-            if (old.Length > 0) drawing.DrawText(Text(old), new Point(x, -progress * shift));
-            if (now.Length > 0) drawing.DrawText(face, new Point(x, (1 - progress) * shift));
+            bool turns = part > 0 && low % unit == unit - 1; double left = ActualWidth - (place + 1) * room;
+            Put(low, turns ? -part * height : 0); if (turns) Put(low + 1, (1 - part) * height);
+            void Put(long number, double top)
+            {
+                if (place > 0 && number < unit) return;
+                var digit = Text((number / unit % 10).ToString(CultureInfo.InvariantCulture)); drawing.DrawText(digit, new Point(left + (room - digit.WidthIncludingTrailingWhitespace) / 2, top));
+            }
         }
-        drawing.Pop();
+        if (part > 0) drawing.Pop();
     }
 }

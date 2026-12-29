@@ -18,7 +18,12 @@ internal sealed record PanelTuning
     internal static readonly (double Value, string Label)[] Radii = [(6, "6"), (8, "8"), (10, "10"), (15, "胶囊")];
     internal static readonly (string Value, string Label)[] Glasses = [("Clear", "通透"), ("Standard", "标准"), ("Dense", "厚实")];
     internal static readonly (double Value, string Label)[] Sizes = [(13, "13 / 11"), (14, "14 / 12"), (15, "15 / 13")];
-    internal static readonly (string Value, string Label)[] Fonts = [("Microsoft YaHei UI", "全用雅黑"), ("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI", "Segoe + 雅黑")];
+    internal static readonly (string Value, string Label)[] Fonts = [
+        ("Noto Sans SC, Microsoft YaHei UI", "思源黑体"), ("Segoe UI Variable Text, Segoe UI, Noto Sans SC, Microsoft YaHei UI", "思源混排"), ("Segoe UI Variable Text, Segoe UI, SimHei, Microsoft YaHei UI", "黑体混排"),
+        ("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI", "雅黑混排"), ("Microsoft YaHei UI", "全用雅黑"), ("DengXian, Microsoft YaHei UI", "等线"),
+    ];
+    /// <summary>The chosen letters. Noto Sans SC comes with the app, in the weights Medium and Bold only: the plain weight is drawn with Medium.</summary>
+    internal static System.Windows.Media.FontFamily Face(string font) => new(new Uri(AppContext.BaseDirectory), font.Replace("Noto Sans SC", "./Fonts/#Noto Sans SC"));
 
     internal static readonly (string Value, string Label)[] Texts = [("Sharp", "锐利"), ("Bold", "锐利加粗"), ("Soft", "柔和")];
 
@@ -62,13 +67,17 @@ internal sealed record PanelTuning
     internal double LeadSize => BodySize + 2;
     internal (double Blur, double Tint) GlassLook => Glass switch { "Clear" => (12, .42), "Dense" => (22, .84), _ => (17, .64) };
 
+    /// <summary>The message box takes the same step of glass as the header, a little denser: it holds words, and lies in the middle of others.</summary>
+    internal double ToastTint => Glass switch { "Clear" => .64, "Dense" => .92, _ => .8 };
+
     /// <summary>What the user picks in the settings: a few steps each. A value set finer on the board counts as the nearest step.</summary>
     internal static readonly (double Value, string Label)[] SizeSteps = [(13, "小"), (14, "标准"), (15, "大")];
     internal static readonly (double Value, string Label)[] RadiusSteps = [(6, "小"), (8, "标准"), (10, "大"), (15, "胶囊")];
     internal static readonly (double Value, string Label)[] DwellSteps = [(200, "快"), (300, "标准"), (400, "慢")];
     internal static string Nearest((double Value, string Label)[] steps, double value) { var best = steps[0]; foreach (var step in steps) if (Math.Abs(step.Value - value) < Math.Abs(best.Value - value)) best = step; return best.Label; }
 
-    private static readonly PanelTuning Decided = new() { Choice = "Blue", Dock = "Grow" };
+    /// <summary>The look the user settled on, as it stood on the board on 29 December 2026; the start of every build.</summary>
+    internal static readonly PanelTuning Decided = new() { Text = "Sharp", Font = "Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI", Filter = "Plain", Choice = "Plain", Radius = 6, BodySize = 13, RowKeys = "Fade", KeysWhenSeveral = false, DragHint = "Bottom", Dwell = 200, Dock = "Grow" };
     /// <summary>Without the board only what can be set there again is taken over: the settings of the panel and where the bar was dragged to.</summary>
     internal PanelTuning WithoutBoard() => Decided with { Filter = Filter, Choice = Choice, BodySize = BodySize, Radius = Radius, Glass = Glass, Dwell = Dwell, DragHint = DragHint, KeysWhenSeveral = KeysWhenSeveral, RowKeys = RowKeys, BarSide = BarSide, BarTop = BarTop };
 
@@ -76,7 +85,7 @@ internal sealed record PanelTuning
 
     internal static PanelTuning Load(string directory)
     {
-        bool board = RuntimeFeatureSwitches.OpenLabOnStart; PanelTuning kept = board ? new() : Decided;
+        bool board = RuntimeFeatureSwitches.OpenLabOnStart; PanelTuning kept = Decided;
         try { if (File.Exists(PathIn(directory))) kept = JsonSerializer.Deserialize<PanelTuning>(File.ReadAllText(PathIn(directory))) ?? kept; }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { /* The usual look. */ }
         return board ? kept : kept.WithoutBoard();

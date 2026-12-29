@@ -28,7 +28,6 @@ internal static class FilterLabel
         internal TextBlock Heavy { get; } = new() { HorizontalAlignment = HorizontalAlignment.Center, FontWeight = FontWeights.Bold };
         public ChoiceWords()
         {
-            System.Windows.Media.TextOptions.SetTextRenderingMode(this, System.Windows.Media.TextRenderingMode.Grayscale); // One way of drawing, moving or at rest.
             Plain.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush"); Heavy.SetResourceReference(TextBlock.ForegroundProperty, "FilterSelectedTextBrush");
             Plain.SetBinding(OpacityProperty, Of(BareProperty)); Heavy.SetBinding(OpacityProperty, Of(CoveredProperty)); Children.Add(Plain); Children.Add(Heavy);
         }
@@ -47,8 +46,8 @@ internal static class FilterLabel
     private static DataTemplate Build()
     {
         var both = new FrameworkElementFactory(typeof(Grid));
-        var plain = new FrameworkElementFactory(typeof(TextBlock)); plain.SetBinding(TextBlock.TextProperty, new Binding()); plain.SetValue(TextBlock.FontWeightProperty, FontWeights.Normal); plain.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
-        var heavy = new FrameworkElementFactory(typeof(TextBlock)); heavy.SetBinding(TextBlock.TextProperty, new Binding()); heavy.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center); // Its weight is the button's.
+        var plain = new FrameworkElementFactory(typeof(TextBlock)); plain.SetBinding(TextBlock.TextProperty, new Binding()); plain.SetValue(TextBlock.FontWeightProperty, FontWeights.Normal); plain.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center); plain.SetBinding(UIElement.OpacityProperty, Of(BareProperty));
+        var heavy = new FrameworkElementFactory(typeof(TextBlock)); heavy.SetBinding(TextBlock.TextProperty, new Binding()); heavy.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center); heavy.SetResourceReference(TextBlock.ForegroundProperty, "FilterSelectedTextBrush"); // Its weight is the button's.
         heavy.SetBinding(UIElement.OpacityProperty, Of(CoveredProperty));
         both.AppendChild(plain); both.AppendChild(heavy);
         var template = new DataTemplate { VisualTree = both }; template.Seal(); return template;

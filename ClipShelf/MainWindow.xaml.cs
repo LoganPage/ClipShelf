@@ -575,6 +575,11 @@ public partial class MainWindow : Window
         bool movingRight = targetLeft > currentLeft;
         MotionSpec leftSpec = movingRight ? MotionTokens.IndicatorTrail : MotionTokens.IndicatorLead;
         MotionSpec rightSpec = movingRight ? MotionTokens.IndicatorLead : MotionTokens.IndicatorTrail;
+        if (RuntimeFeatureSwitches.PanelLayout && width > 0)
+        {
+            double places = Math.Max(Math.Abs(targetLeft - currentLeft), Math.Abs(targetRight - currentRight)) / width; MotionSpec lead = MotionTokens.Glide(places, 26, width), trail = MotionTokens.Glide(places, 21, width);
+            leftSpec = movingRight ? trail : lead; rightSpec = movingRight ? lead : trail;
+        }
         indicatorLeft = currentLeft; indicatorRight = currentRight;
         void Settled()
         {
@@ -585,10 +590,11 @@ public partial class MainWindow : Window
             typeFilterResizePending = false;
             PositionTypeFilterSelection(animate: false, previousIndex: FilterIndex(Store.Settings.HistoryTypeFilter));
         }
+        Func<double, double> leftSwing = value => value, rightSwing = leftSwing; if (RuntimeFeatureSwitches.PanelLayout) { leftSwing = MotionTokens.OneSwing(currentLeft, targetLeft); rightSwing = MotionTokens.OneSwing(currentRight, targetRight); }
         MotionDriver.Current.Animate(TypeFilterSelection, "filter-left", currentLeft, targetLeft, leftSpec,
-            value => { indicatorLeft = value; ApplyTypeFilterIndicator(); }, Settled);
+            value => { indicatorLeft = leftSwing(value); ApplyTypeFilterIndicator(); }, Settled);
         MotionDriver.Current.Animate(TypeFilterSelection, "filter-right", currentRight, targetRight, rightSpec,
-            value => { indicatorRight = value; ApplyTypeFilterIndicator(); }, Settled);
+            value => { indicatorRight = rightSwing(value); ApplyTypeFilterIndicator(); }, Settled);
     }
     private double indicatorLeft, indicatorRight;
     private void ApplyTypeFilterIndicator()
@@ -596,8 +602,10 @@ public partial class MainWindow : Window
         if (TypeFilterSelection.RenderTransform is not TranslateTransform shift) return;
         // Width only re-measures this one decorative border; the bar's size
         // comes from the buttons, so nothing else is laid out again.
-        shift.X = indicatorLeft;
-        TypeFilterSelection.Width = Math.Max(0, indicatorRight - indicatorLeft);
+        // At an end of the bar there is nowhere to run to: there the block is pressed together and springs open.
+        double inner = TypeFilterBar.ActualWidth - TypeFilterBar.BorderThickness.Left - TypeFilterBar.BorderThickness.Right; bool walled = RuntimeFeatureSwitches.PanelLayout && inner > 0;
+        double left = walled ? Math.Max(0, indicatorLeft) : indicatorLeft, right = walled ? Math.Min(inner, indicatorRight) : indicatorRight;
+        shift.X = left; TypeFilterSelection.Width = Math.Max(0, right - left);
         if (!RuntimeFeatureSwitches.PanelLayout) return;
         double each = Math.Max(1, (TypeFilterBar.ActualWidth - TypeFilterBar.BorderThickness.Left - TypeFilterBar.BorderThickness.Right) / TypeFilterSegments.Columns); int place = 0;
         foreach (var filter in TypeFilterButtons()) { double start = each * place++; FilterLabel.Cover(filter, Math.Clamp((Math.Min(indicatorRight, start + each) - Math.Max(indicatorLeft, start)) / each, 0, 1)); }
@@ -700,7 +708,7 @@ public partial class MainWindow : Window
             if (Integration?.LastHotKeyError is { } taken && taken == text)
             {
                 // While a new one is being tried in the settings, the answer stands beside it there.
-                if (SettingsOverlay.Visibility != Visibility.Visible) ShowProblem($"呼出快捷键 {Store.Settings.GlobalHotKey} 被别的应用占用了。", "换一个", () => { problem = null; EndToast(); OpenSettingsPage("快捷键设置"); }, () => Integration?.LastHotKeyError is null);
+                if (SettingsOverlay.Visibility != Visibility.Visible) ShowProblem($"快捷键 {Store.Settings.GlobalHotKey} 已被占用", "更改", () => { problem = null; EndToast(); OpenSettingsPage("快捷键设置"); }, () => Integration?.LastHotKeyError is null);
                 return;
             }
             ShowPanelToast(text); return;
@@ -787,18 +795,23 @@ public partial class MainWindow : Window
         if (e.LeftButton != MouseButtonState.Pressed || !HistoryBorder.IsMouseCaptured) { EndDrag(); return; }
         var point = e.GetPosition(HistoryList);
         if (!dragging && (point - downPoint).Length < 6) return;
-        if (!dragging) { pendingDeselectId = null; dragging = true; StartDragFrames(); UpdateDragSelection(point); }
+        if (!dragging) { pendingDeselectId = null; dragging = PanelMotion.Holding = true; StartDragFrames(); UpdateDragSelection(point); }
         else if (RuntimeFeatureSwitches.NoDragRender) UpdateDragSelection(point);
         // Coalesce high-polling-rate mouse packets to the next display frame.
         e.Handled = true;
     }
     /// <summary>What the mouse does once it has moved far enough, for tests without a mouse.</summary>
-    internal void StartDragForTest(Point point) { pendingDeselectId = null; dragging = true; UpdateDragSelection(point); }
+    internal void StartDragForTest(Point point) { pendingDeselectId = null; dragging = PanelMotion.Holding = true; UpdateDragSelection(point); }
     internal void UpdateDragSelection(Point point)
     {
         var scroll = HistoryScroll;
         double offset = scroll?.VerticalOffset ?? 0;
         int index = Math.Clamp((int)Math.Floor((point.Y - ListTopInset + offset) / RowHeight), 0, Math.Max(0, visible.Count - 1));
+        SelectDragged(index);
+    }
+    /// <summary>Every way a drag goes on passes here, so its direction is always the present one.</summary>
+    private void SelectDragged(int index)
+    {
         bool up = index < downIndex; if (up != dragsUp) { dragsUp = up; toastSelection = 0; }
         SelectRangeWithBase(downIndex, index, dragBaseSelection);
     }
@@ -838,7 +851,7 @@ public partial class MainWindow : Window
         int direction = point.Y < ListTopInset + 30 ? -1 : point.Y > HistoryList.ActualHeight - ListBottomInset - 30 ? 1 : 0;
         double offset = direction == 0 ? HistoryScroll?.VerticalOffset ?? 0 : HistoryList.ScrollDragBy(direction * (22 / .03) * Math.Clamp(seconds, 0, .05));
         int index = Math.Clamp((int)Math.Floor((point.Y - ListTopInset + offset) / RowHeight), 0, Math.Max(0, visible.Count - 1));
-        SelectRangeWithBase(downIndex, index, dragBaseSelection);
+        SelectDragged(index);
     }
     private void SelectRange(int start, int end)
     {
@@ -903,7 +916,7 @@ public partial class MainWindow : Window
     }
     private void EndDrag(bool applyPending = true)
     {
-        bool wasDragging = dragging; pointerDown = dragging = false; dragBaseSelection = null; pendingDeselectId = null;
+        bool wasDragging = dragging; pointerDown = dragging = PanelMotion.Holding = false; dragBaseSelection = null; pendingDeselectId = null;
         StopDragFrames(); if (HistoryBorder.IsMouseCaptured) HistoryBorder.ReleaseMouseCapture();
         if (wasDragging)
         {

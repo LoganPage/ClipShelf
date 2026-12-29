@@ -87,6 +87,7 @@ public partial class MainWindow
         // Blue is kept for selection: the chosen filter is told apart by weight and position.
         Alias("filter", TypeFilterBar.Resources, "FilterSelectedLabelBrush", "TextBrush");
         Alias("filter-hover", TypeFilterBar.Resources, "FilterHoverBrush", "PanelRowHoverBrush");
+        PressableMotion.SetPressGroup(TypeFilterBar, false); foreach (var filter in TypeFilterButtons()) { PressableMotion.SetIsEnabled(filter, false); KeepFocusInList(filter); } // What answers is the block that slides to it.
         Alias("card", HistoryList.Resources, "RowCardBrush", "SettingsCardBrush");
         Alias("selected", HistoryList.Resources, "RowSelectedBrush", "PanelRowSelectedBrush");
         Alias("search", SearchBorder.Resources, "MutedBrush", "SettingsSecondaryBrush"); // The box is darker than the list, so its hint is too.
@@ -159,7 +160,7 @@ public partial class MainWindow
             ("HistoryRowHeight", PanelRowHeight),
             ("OrderBadgeWidth", cards ? 18d : 32d), ("OrderBadgeHeight", 18d), ("OrderBadgeMargin", cards ? new Thickness(12, 14, 0, 0) : new Thickness(29, 3, 0, 0)), ("RowSelectedBarWidth", 0d),
             ("RowActionFontSize", 12d), ("FilterSelectionInset", new Thickness(0)), ("RowCardCorners", new CornerRadius(cards ? 10 : 8)),
-            ("ToastMargin", new Thickness(16)), ("ToastBorderThickness", new Thickness(1)),
+            ("ToastMargin", new Thickness(16)), ("ToastPadding", new Thickness(12, 6, 12, 7)),
             ("SettingsBarMargin", new Thickness(2, SettingsPanel.HeaderInset, 0, 3)),
             ("SettingsSectionMargin", new Thickness(0)), ("SettingsCardPadding", new Thickness(12, 8, 12, 8)), ("SettingsLabelFontSize", Tuning.BodySize), ("ToggleWholeRow", false), ("ToggleStateVisibility", Visibility.Collapsed),
             ("SettingsCardMargin", new Thickness(0, 0, 0, 12)), ("SettingsRowMargin", new Thickness(0)), ("SettingsControlColumnWidth", 132d),
@@ -198,6 +199,18 @@ public partial class MainWindow
         labWindow?.RefreshState(); UpdateActions();
     }
 
+    /// <summary>
+    /// Drawn as browsers and the system's own apps do: smooth outlines with the fine edges of ClearType. Forced onto whole pixels, slanted strokes turn into stairs that show even on a 4K screen;
+    /// plain grey edges look washed out. Only below one and a half, where a stroke is a single pixel wide, do letters lie on whole pixels.
+    /// </summary>
+    private void FitText(double scale)
+    {
+        bool sharp = Tuning.Text != "Soft"; var fitting = sharp && scale < 1.5 ? TextFormattingMode.Display : TextFormattingMode.Ideal; var edges = sharp ? TextRenderingMode.ClearType : TextRenderingMode.Grayscale;
+        Application.Current.Resources["TextFitting"] = fitting; Application.Current.Resources["TextEdges"] = edges; TextOptions.SetTextFormattingMode(this, fitting); TextOptions.SetTextRenderingMode(this, edges);
+    }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) { base.OnDpiChanged(oldDpi, newDpi); if (panelFilters is not null) FitText(newDpi.DpiScaleX); }
+
     private void ApplyPanelTuning()
     {
         PanelMotion.Dwell = Tuning.Dwell; PanelMotion.Fades = Tuning.RowKeys == "Fade"; ApplyGrounds();
@@ -211,9 +224,9 @@ public partial class MainWindow
         }) Resources[key] = value;
         // As in the list: what lights up stands on the 16 lines, words and signs 8 further in. White cards on grey are such plates themselves.
         double inside8 = FlatSettings ? 24 : 16; Resources["SettingsHeaderMargin"] = new Thickness(inside8 - 8, 8, 8, 4); Resources["SettingsBodyMargin"] = new Thickness(inside8, SettingsPanel.HeaderInset + 4, inside8, 24);
-        Application.Current.Resources["UiFont"] = new FontFamily(Tuning.Font); Application.Current.Resources["ToolTipFontSize"] = Tuning.CaptionSize; Application.Current.Resources["ToolTipMaxWidth"] = 320d; SetResourceReference(FontFamilyProperty, "UiFont"); // The window itself would keep the system font.
+        Application.Current.Resources["UiFont"] = PanelTuning.Face(Tuning.Font); Application.Current.Resources["ToolTipFontSize"] = Tuning.CaptionSize; Application.Current.Resources["ToolTipMaxWidth"] = 320d; SetResourceReference(FontFamilyProperty, "UiFont"); // The window itself would keep the system font.
         (SettingsContent.Content as SettingsPanel)?.ApplyPanelLook(); DressEmptyKeys(); Resources["SettingsLabelFontSize"] = Tuning.BodySize;
-        FolderFilterButton.FontSize = Tuning.CaptionSize; if (panelUpdate is not null) panelUpdate.FontSize = Tuning.CaptionSize; ToastText.FontSize = Tuning.CaptionSize;
+        FolderFilterButton.FontSize = Tuning.CaptionSize; if (panelUpdate is not null) panelUpdate.FontSize = Tuning.CaptionSize;
         Dispatcher.BeginInvoke(AlignPanelText, DispatcherPriority.Loaded);
 
         // Rows are drawn with ClearType, but behind a backdrop WPF silently softens everything else, so the same black
@@ -222,8 +235,8 @@ public partial class MainWindow
         // The hint does not pass through a clip, a mask or an opacity, so every part that may start such a layer asks again.
         TypeFilterBar.ClipToBounds = false;
         foreach (UIElement part in new UIElement[] { WindowFrame, HeaderPanel, SettingsCard, HistoryBorder, HistoryList }.Concat(PanelParts(HeaderPanel))) RenderOptions.SetClearTypeHint(part, sharp ? ClearTypeHint.Enabled : ClearTypeHint.Auto);
-        TextOptions.SetTextRenderingMode(this, sharp ? TextRenderingMode.ClearType : TextRenderingMode.Grayscale);
-        CachedHistoryRow.SharpText = sharp;
+        FitText(VisualTreeHelper.GetDpi(this).DpiScaleX);
+        CachedHistoryRow.SharpText = sharp; SetValue(CrispText.OnProperty, sharp);
         foreach (var row in PanelRows(HistoryList)) row.RefreshTextLook();
         // The first line leads by weight too: two sizes more alone are hardly seen.
         Resources["PanelLeadWeight"] = Tuning.Text == "Bold" ? FontWeights.Bold : FontWeights.SemiBold;
@@ -244,15 +257,12 @@ public partial class MainWindow
         // Colour fringes help letters, but on thin line icons they show as blue and orange edges.
         foreach (var part in PanelParts(HeaderPanel))
             if (part is Button { FontFamily: var face } && face.Source.Contains("Icons") || part is TextBlock { FontFamily: var own } && own.Source.Contains("Icons")) TextOptions.SetTextRenderingMode(part, TextRenderingMode.Grayscale);
-        // Large heavy letters look ragged with them too; the titles in the settings have plain edges as well.
-        foreach (var filter in TypeFilterButtons()) TextOptions.SetTextRenderingMode(filter, TextRenderingMode.Grayscale);
         AlwaysOnTopButton.Content = PanelIcon(Tuning.OnTopIcon);
         TypeFilterSelectionSurface.BorderThickness = new Thickness(raised ? 1 : 0); TypeFilterSelectionSurface.SetResourceReference(Border.BorderBrushProperty, "PanelThumbLineBrush");
         panelAliases["filter-hover"].Follow(raised ? "PanelWashBrush" : "PanelRowHoverBrush");
         TypeFilterSelectionSurface.SetResourceReference(Border.BackgroundProperty, raised ? "PanelThumbBrush" : "SelectedBrush");
         panelGlass!.SetLook(PageGround, Tuning.GlassLook.Blur, Tuning.GlassLook.Tint);
-        var inside = (Thickness)FindResource("ToastPadding"); toastGlass!.Margin = new Thickness(-inside.Left, -inside.Top, -inside.Right, -inside.Bottom);
-        toastGlass.SetLook(PageGround, Tuning.GlassLook.Blur, Tuning.GlassLook.Tint, Math.Max(0, Tuning.Radius - 1)); Toast.CornerRadius = new CornerRadius(Tuning.Radius);
+        toastGlass!.SetLook("InkBrush", Tuning.GlassLook.Blur, Tuning.ToastTint, Math.Max(0, Tuning.Radius - 1)); DressToast();
     }
 
     internal const int TipDelay = 3000;
@@ -514,7 +524,7 @@ public partial class MainWindow
     {
         double offset = HistoryScroll?.VerticalOffset ?? 0;
         panelGlass?.SetOffset(offset); LaySheet();
-        PanelMotion.Present(panelTop, offset > PanelRowHeight);
+        PanelMotion.Present(panelTop, offset > PanelRowHeight, rises: true);
         // The list may keep a container it has retired just above the first record. Usually that is outside the viewport,
         // but here records show through the header, so nothing is ever drawn or clicked above the first record's place.
         if (panelRows is null || !panelRows.IsDescendantOf(HistoryList)) panelRows = HistoryScroll is { } scroll ? Descendant<VirtualizingStackPanel>(scroll) : null;
@@ -529,16 +539,22 @@ public partial class MainWindow
 
     private Button? panelPreview;
 
+    /// <summary>
+    /// A key pressed with the mouse leaves the keyboard where it was. With the focus on it, the next press of the space key would
+    /// press it again, copying once more where a preview was meant.
+    /// </summary>
+    private static void KeepFocusInList(Button key) => key.PreviewGotKeyboardFocus += (_, e) => { if (RowActionStrip.Pressing()) e.Handled = true; };
+
     private void BuildPanelRecordBar()
     {
-        // Only while there is something to update to; it opens a card that leads through it.
-        panelUpdate = new Button { Name = "PanelUpdateButton", Style = (Style)FindResource("FolderMenuRow"), Visibility = Visibility.Collapsed, MinHeight = 28, Height = 28, Padding = new Thickness(8, 0, 8, 0), Margin = new Thickness(4, 0, 4, 0),
+        // Only while there is something to update to; it leads to the page of the settings where that is done.
+        panelUpdate = new Button { Name = "PanelUpdateButton", Style = (Style)FindResource("FolderMenuRow"), Visibility = Visibility.Collapsed, MinHeight = 28, Height = 28, Width = 28, Padding = new Thickness(0), Margin = new Thickness(0, 0, 4, 0), HorizontalContentAlignment = HorizontalAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, ContentTemplate = null };
         AutomationProperties.SetLiveSetting(panelUpdate, AutomationLiveSetting.Polite);
         System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(panelUpdate, true);
-        Grid.SetColumn(panelUpdate, 1); TypeFilterRow.Children.Add(panelUpdate); BuildUpdateCard();
+        Grid.SetColumn(panelUpdate, 1); TypeFilterRow.Children.Add(panelUpdate); BuildUpdateKey();
         // The press response owns each button's own transform, so the motion moves a slot around it.
-        static FrameworkElement Slot(Button button) => new SmoothBorder { Child = button };
+        static FrameworkElement Slot(Button button) { KeepFocusInList(button); return new SmoothBorder { Child = button }; }
         panelFavorite = new Button { Style = (Style)FindResource("ToolbarButton"), Content = "\uE734", Margin = new Thickness(0) };
         StylePanelButton(panelFavorite); panelFavorite.Click += (_, _) => ToggleFavoriteItems(Selected().Select(item => item.Id));
         // The same keys in the same order as a record's own.

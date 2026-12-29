@@ -68,7 +68,8 @@ animation.
 - `--motion-list=off`
 - `--motion-direct=off`
 - `--motion=off` (all domains)
-- `--wheel=classic` (wheel spring from rest, as before the launch curve)
+- `--wheel=classic` (wheel spring from rest, as before the launch curve);
+  the panel layout uses it by default, `--wheel-launch=0.6` brings the launch curve back
 - `--wheel-launch=<0..1>` (launch ratio; 0 equals classic). The 1.4.7
   `--wheel=snappy|balanced|soft` presets keep the classic shape they were
   specified with unless `--wheel-launch` is also given.

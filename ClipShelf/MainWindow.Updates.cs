@@ -13,7 +13,7 @@ public partial class MainWindow
     private string? pendingUpdateStage;
     internal event Action? UpdateChanged;
     internal string UpdateStatus { get; private set; } = File.Exists(Path.Combine(WindowsUpdateService.UpdateDirectory, "last-error.txt"))
-        ? "上次安装未完成，已保留或恢复旧版。可重试更新；备份位于 ClipShelf-backups。" : "点击检查更新，查看是否有新版。";
+        ? "上次安装未完成，已保留或恢复旧版。可重试更新；备份位于 ClipShelf-backups。" : UpdateUntouched;
     internal string UpdateActionLabel => UpdateInstalling ? "正在重启安装…" : updateCancellation is not null ? "取消" : readyUpdateStage is not null ? "重启并更新" : availableUpdate is not null ? RuntimeFeatureSwitches.PanelLayout ? $"下载 {availableUpdate.Version}" : $"下载并安装 {availableUpdate.Version}" : "检查更新";
     internal bool UpdateInstalling { get; private set; }
     internal async void RunUpdateAction()
@@ -22,7 +22,7 @@ public partial class MainWindow
         if (cleanupRunning) { UpdateStatus = "正在清理缓存，请完成后再更新。"; UpdateChanged?.Invoke(); return; }
         if (updateCancellation is not null) { updateCancellation.Cancel(); return; }
         if (readyUpdateStage is not null) { InstallReadyUpdate(); return; }
-        updateFailure = null; updatePercent = null;
+        updateFailure = null; updatePercent = null; UpdateIsLatest = false;
         using var cancellation = new CancellationTokenSource(); updateCancellation = cancellation;
         try
         {
@@ -32,7 +32,7 @@ public partial class MainWindow
                 var release = await updates.CheckAsync(cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 availableUpdate = release is not null && release.Version > WindowsUpdateService.CurrentVersion ? release : null;
-                UpdateStatus = availableUpdate is not null ? UpdateFound(availableUpdate.Version) : "当前没有可安装的 Windows 新版。";
+                UpdateStatus = availableUpdate is not null ? UpdateFound(availableUpdate.Version) : "当前没有可安装的 Windows 新版。"; UpdateIsLatest = availableUpdate is null;
             }
             else
             {
@@ -43,7 +43,7 @@ public partial class MainWindow
                 readyUpdateStage = stage; UpdateStatus = "已下载好，重启后生效。历史和设置都会保留。";
                 // The panel leaves the moment to the user; someone may be in the middle of something.
                 if (!RuntimeFeatureSwitches.PanelLayout) InstallReadyUpdate();
-                else if (updateCard?.IsOpen != true) ShowStatus($"{availableUpdate.Version} 已下载好，点“重启更新”生效");
+                else if (!OnUpdatePage) ShowStatus($"{availableUpdate.Version} 已下载好，点来源旁的对勾重启更新");
             }
         }
         catch (OperationCanceledException) { UpdateStatus = cancellation.IsCancellationRequested ? "已取消更新，当前版本不受影响。" : "检查或下载超时，请稍后重试。"; if (!cancellation.IsCancellationRequested) UpdateFailed("下载超时了，请稍后重试。"); }
@@ -55,12 +55,12 @@ public partial class MainWindow
     private void UpdateFailed(string text)
     {
         if (availableUpdate is null) return; // Only a check failed; the settings say so.
-        updateFailure = text; if (panelUpdate is not null && updateCard?.IsOpen != true) ShowStatus("更新没完成，点“更新没完成”查看");
+        updateFailure = text; if (panelUpdate is not null && !OnUpdatePage) ShowStatus("更新没完成，点来源旁的红圈查看");
     }
     private void InstallReadyUpdate()
     {
         UpdateInstalling = true; UpdateStatus = "正在保存历史；随后备份并重启安装。";
-        if (UpdateRehearsal) { RefreshUpdateBadge(); RehearseRestart(); return; }
+        if (UpdateRehearsal) { UpdateChanged?.Invoke(); RehearseRestart(); return; }
         pendingUpdateStage = readyUpdateStage; readyUpdateStage = null; UpdateChanged?.Invoke(); Quit();
     }
     /// <summary>Leaving without it: the package is fetched again next time.</summary>
@@ -105,19 +105,10 @@ public partial class MainWindow
         if (panelUpdate is null) return;
         bool busy = updateCancellation is not null; if (!busy) updatePercent = null;
         panelUpdate.Visibility = availableUpdate is not null ? System.Windows.Visibility.Visible : System.Windows.Visibility.Collapsed;
-        if (availableUpdate is null) { RefreshUpdateCard(); return; }
-        string words = UpdateWords();
-        // Every percent only changes the words; the key is not made anew under the pointer.
-        if (panelUpdate.Content is System.Windows.Controls.StackPanel { Children.Count: 2 } shown && Equals(shown.Tag, UpdateNow)) ((System.Windows.Controls.TextBlock)shown.Children[1]).Text = words;
-        else
-        {
-            var line = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, Tag = UpdateNow };
-            void Part(string text, bool sign) { var part = new System.Windows.Controls.TextBlock { Text = text, VerticalAlignment = System.Windows.VerticalAlignment.Center }; if (sign) { part.FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"); part.Margin = new System.Windows.Thickness(0, 0, 4, 0); } part.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, UpdateNow == UpdateStep.Failed ? "PanelCloseBrush" : "AccentBrush"); line.Children.Add(part); }
-            Part(UpdateNow is UpdateStep.Ready or UpdateStep.Installing ? "\uE72C" : "\uE896", true); Part(words, false); panelUpdate.Content = line;
-        }
+        if (availableUpdate is null) return;
+        string words = UpdateWords(); updateRing!.Show(UpdateNow, updatePercent ?? 0);
         panelUpdate.IsEnabled = !UpdateInstalling;
         string tip = UpdateInstalling ? words : busy ? "查看进度" : UpdateNow switch { UpdateStep.Ready => "重启后用上新版", UpdateStep.Failed => "查看原因并重试", _ => "看看新版有什么" }; panelUpdate.ToolTip = tip; System.Windows.Automation.AutomationProperties.SetName(panelUpdate, words + "，" + tip);
-        RefreshUpdateCard();
     }
     internal void OfferUpdateForTest(System.Version? version, double? percent = null)
     {

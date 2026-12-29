@@ -39,14 +39,16 @@ internal sealed class SegmentSlider
         if (index == chosen) return;
         bool first = chosen < 0; chosen = index;
         if (first || !row.IsVisible || !MotionPolicy.Allows(MotionDomain.SharedIndicator)) { MotionDriver.Current.Cancel(Block, "segment"); Place(index); return; }
-        MotionDriver.Current.Animate(Block, "segment", at, index, MotionTokens.Segment, Place);
+        var swing = MotionTokens.OneSwing(at, index);
+        MotionDriver.Current.Animate(Block, "segment", at, index, MotionTokens.Glide(index - at), value => Place(swing(value)), () => Place(index));
     }
 
     private void Place(double value)
     {
         at = value; if (row is Panel names) for (int name = 0; name < names.Children.Count; name++) if (names.Children[name] is Button option) FilterLabel.Cover(option, value < 0 ? 0 : Math.Clamp(1 - Math.Abs(name - value), 0, 1));
         if (value < 0 || row.ActualWidth <= 0) return;
-        Block.Width = row.ActualWidth / count; shift.X = value * Block.Width;
+        double each = row.ActualWidth / count, left = Math.Max(0, value), right = Math.Min(count, value + 1); // At an end there is nowhere to run to: there it is pressed together and springs open.
+        Block.Width = Math.Max(0, right - left) * each; shift.X = left * each;
     }
 }
 

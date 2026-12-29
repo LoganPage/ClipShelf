@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -76,8 +77,27 @@ public sealed class LabWindow : Window
 
         if (RuntimeFeatureSwitches.PanelLayout)
         {
+            var said = CreateCard("底部提示框", "点一下就在主窗口里出现，只是演示，不动你的记录。"); int saidAt = -1;
+            var saidName = new TextBlock { FontSize = 12, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap, Text = $"共 {MainWindow.ToastSamples.Length} 种" };
+            void Say(int index) { int all = MainWindow.ToastSamples.Length; saidAt = (index % all + all) % all; var one = MainWindow.ToastSamples[saidAt]; saidName.Text = $"{saidAt + 1} / {all}　{one.Group} · {one.Name}"; ownerWindow.ShowToastSample(one); }
+            var saidStep = CreateThreeColumnRow(); AddMiniActionButton(saidStep, 0, "上一个", () => Say(saidAt < 0 ? -1 : saidAt - 1)); AddMiniActionButton(saidStep, 2, "再来一次", () => Say(Math.Max(0, saidAt))); AddMiniActionButton(saidStep, 4, "下一个", () => Say(saidAt + 1));
+            var saidStay = CreateCheck("停住不消失", value => ownerWindow.SampleStays = value); followers.Add(() => { bool was = syncing; syncing = true; saidStay.IsChecked = ownerWindow.SampleStays; syncing = was; });
+            said.Children.Add(saidStep); said.Children.Add(saidName); said.Children.Add(saidStay); var saidList = new StackPanel(); string? group = null; Grid? pair = null; int filled = 0;
+            for (int index = 0; index < MainWindow.ToastSamples.Length; index++)
+            {
+                var one = MainWindow.ToastSamples[index]; int mine = index;
+                if (one.Group != group) { group = one.Group; pair = null; var caption = new TextBlock { Text = group, FontSize = 12, Margin = new Thickness(0, 8, 0, 0) }; caption.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush"); saidList.Children.Add(caption); }
+                if (pair is null || filled == 2)
+                {
+                    pair = new Grid { Margin = new Thickness(0, 4, 0, 0) }; filled = 0; foreach (var width in new[] { new GridLength(1, GridUnitType.Star), new GridLength(4), new GridLength(1, GridUnitType.Star) }) pair.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+                    saidList.Children.Add(pair);
+                }
+                AddMiniActionButton(pair, filled++ * 2, one.Name, () => Say(mine));
+            }
+            said.Children.Add(saidList); root.Children.Add(WrapCard(said));
+
             var updateCardPlay = CreateCard("更新流程演示", "不联网、不下载、不重启，只把每一步走一遍。");
-            var offer = CreateCheck("显示更新按钮", ownerWindow.RehearseUpdate); offer.Name = "UpdateRehearsalToggle"; var fail = CreateCheck("下载到一半时失败", value => ownerWindow.RehearseFailure = value);
+            var offer = CreateCheck("显示更新标识", ownerWindow.RehearseUpdate); offer.Name = "UpdateRehearsalToggle"; var fail = CreateCheck("下载到一半时失败", value => ownerWindow.RehearseFailure = value);
             followers.Add(() => { bool was = syncing; syncing = true; offer.IsChecked = ownerWindow.UpdateRehearsal; fail.IsChecked = ownerWindow.RehearseFailure; syncing = was; });
             updateCardPlay.Children.Add(offer); updateCardPlay.Children.Add(fail); root.Children.Add(WrapCard(updateCardPlay));
         }
@@ -120,7 +140,9 @@ public sealed class LabWindow : Window
             Range("圆角 · 无级", 0, 15, .1, "0.0", now => now.Radius, (now, value) => now with { Radius = value });
             Options("玻璃（顶栏与提示框）", PanelTuning.Glasses, now => now.Glass, (now, value) => now with { Glass = value });
             Options("字号（正文 / 次要）", PanelTuning.Sizes, now => now.BodySize, (now, value) => now with { BodySize = value });
-            Options("字体", PanelTuning.Fonts, now => now.Font, (now, value) => now with { Font = value });
+            Options("字体（混排：英文和数字用 Segoe）", PanelTuning.Fonts[..3], now => now.Font, (now, value) => now with { Font = value }); InOwnFace(PanelTuning.Fonts[..3]);
+            Options("更细的字体", PanelTuning.Fonts[3..], now => now.Font, (now, value) => now with { Font = value }); InOwnFace(PanelTuning.Fonts[3..]);
+            void InOwnFace((string Value, string Label)[] fonts) { var keys = ((Grid)tuning.Children[^1]).Children.OfType<Button>().ToArray(); for (int index = 0; index < keys.Length; index++) keys[index].FontFamily = PanelTuning.Face(fonts[index].Value); }
             Range("停留多久才出现功能键", 0, 1, .01, "0.00 秒", now => now.Dwell / 1000, (now, value) => now with { Dwell = value * 1000 });
             Options("贴边动画", PanelTuning.Docks, now => now.Dock, (now, value) => now with { Dock = value });
             Options("置于顶部图标", PanelTuning.OnTopIcons, now => now.OnTopIcon, (now, value) => now with { OnTopIcon = value });
@@ -172,7 +194,7 @@ public sealed class LabWindow : Window
         // Section 4: Wheel & motion runtime switches.
         var interactionCard = CreateCard("滚轮与动效开关", "对应 RuntimeFeatureSwitches，实时生效。");
         var wheelRow1 = CreateThreeColumnRow();
-        AddChoiceButton(wheelRow1, 0, "默认", () => CurrentWheelMode() is null, () => ApplyWheelMode(null));
+        AddChoiceButton(wheelRow1, 0, "Classic (默认)", () => CurrentWheelMode() is null, () => ApplyWheelMode(null));
         AddChoiceButton(wheelRow1, 2, "Snappy", () => CurrentWheelMode() == "snappy", () => ApplyWheelMode("snappy"));
         AddChoiceButton(wheelRow1, 4, "Balanced", () => CurrentWheelMode() == "balanced", () => ApplyWheelMode("balanced"));
         interactionCard.Children.Add(wheelRow1);
@@ -180,7 +202,7 @@ public sealed class LabWindow : Window
         var wheelRow2 = CreateThreeColumnRow();
         wheelRow2.Margin = new Thickness(0, 4, 0, 4);
         AddChoiceButton(wheelRow2, 0, "Soft", () => CurrentWheelMode() == "soft", () => ApplyWheelMode("soft"));
-        AddChoiceButton(wheelRow2, 2, "Classic", () => CurrentWheelMode() == "classic", () => ApplyWheelMode("classic"));
+        AddChoiceButton(wheelRow2, 2, "快起步 (原默认)", () => CurrentWheelMode() == "quick", () => ApplyWheelMode("quick"));
         AddChoiceButton(wheelRow2, 4, "Native", () => CurrentWheelMode() == "native", () => ApplyWheelMode("native"));
         interactionCard.Children.Add(wheelRow2);
 
@@ -382,7 +404,7 @@ public sealed class LabWindow : Window
         : RuntimeFeatureSwitches.SnappyWheel ? "snappy"
         : RuntimeFeatureSwitches.BalancedWheel ? "balanced"
         : RuntimeFeatureSwitches.SoftWheel ? "soft"
-        : RuntimeFeatureSwitches.ClassicWheel ? "classic"
+        : RuntimeFeatureSwitches.WheelLaunch == WheelScrollMotion.DefaultLaunchRatio ? "quick"
         : null;
 
     private static StackPanel CreateCard(string title, string subtitle)

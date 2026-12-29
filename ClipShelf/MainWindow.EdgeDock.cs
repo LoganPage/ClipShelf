@@ -31,7 +31,7 @@ public partial class MainWindow
     private void InitializeEdgeDock()
     {
         edgeDock = new EdgeDockController(this, () => Store.Settings.EdgeDockEnabled, EdgeDockHoldsOpen, () => IsActive);
-        edgeDock.Changed += EdgeDockChanged;
+        edgeDock.Pinned = () => Store.Settings.EdgeDockPinned; edgeDock.Changed += EdgeDockChanged;
         edgeDock.Style = () => RuntimeFeatureSwitches.PanelLayout ? Tuning.Dock : "Slide"; edgeDock.BarPlace = side => side == DockEdge.Top ? Tuning.BarTop : Tuning.BarSide; edgeDock.BarMoved += (side, place) => { Tuning = side == DockEdge.Top ? Tuning with { BarTop = place } : Tuning with { BarSide = place }; Tuning.Save(Store.DirectoryPath); }; edgeDock.DrawerOpening += FollowDrawer;
         // While dragging: glow on the screen edge (the window's own edge may be off screen or under
         // the Snap flyout). After the drop: the window is flush, so its own edge pulses.
@@ -57,7 +57,7 @@ public partial class MainWindow
         if (Store.Settings.EdgeDockPinned) return true;
         if (pointerDown || dragging) return true;
         if (SettingsOverlay.Visibility == Visibility.Visible) return true;
-        if (historyContextMenu?.IsOpen == true || FolderFilterPopup?.IsOpen == true || updateCard?.IsOpen == true || preview?.IsVisible == true) return true;
+        if (historyContextMenu?.IsOpen == true || FolderFilterPopup?.IsOpen == true || preview?.IsVisible == true) return true;
         if (OwnedWindows.Cast<Window>().Any(owned => owned.IsVisible)) return true;
         IntPtr handle = new WindowInteropHelper(this).Handle;
         // A native modal dialog (folder picker, message box) disables the owner.

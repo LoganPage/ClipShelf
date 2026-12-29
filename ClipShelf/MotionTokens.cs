@@ -136,18 +136,36 @@ internal static class MotionTokens
     internal static double PreviewScale => Bold ? .8 : Fluid ? .94 : .97;
     internal static double PreviewOffset => Bold ? 40 : Fluid ? 16 : 8;
     internal const double ExitSlide = -28;
+    /// <summary>
+    /// The block under a choice runs a little past its place and springs back. However many places it crosses, it goes past
+    /// by the same share of one place, so a long way is damped more than a short one.
+    /// </summary>
+    internal static MotionSpec Glide(double places, double response = 24, double unit = 1)
+    {
+        const double past = .13; double way = Math.Abs(places); if (way <= past * 1.5) return new(response, 1, .002 * unit, .03 * unit);
+        double ease = Math.Log(way / past); return new(response, ease / Math.Sqrt(Math.PI * Math.PI + ease * ease), .002 * unit, .03 * unit);
+    }
+    /// <summary>Past the place once and back to it, and there it stays: the small swings after that only look like a tremble.</summary>
+    internal static Func<double, double> OneSwing(double from, double to)
+    {
+        int way = Math.Sign(to - from); bool past = false, back = false;
+        return value => { double over = (value - to) * way; if (over > 0) past = true; else if (past) back = true; return back ? to : value; };
+    }
     /// <summary>A capsule of several buttons is wide, so the same ratio would move its ends too far.</summary>
     internal static double GroupPressScale => Bold ? .955 : PressScale;
     /// <summary>Bold only: how far, as a share of the list width, a filter change slides the page.</summary>
     internal const double PageSlide = .45;
     internal const double KnobStretch = 10;
+    /// <summary>A message comes a short way up and stands still at once: a spring that runs past its place reads as a tremble under small letters.</summary>
+    internal static readonly MotionSpec ToastCome = new(28, 1, .05, .5), ToastFade = new(30, 1, .004, .05), ToastLeave = new(30, 1, .004, .05);
     // Dev panel layout: row actions slide in from the right edge, footer buttons rise.
     private static readonly MotionSpec PanelRevealFluid = new(28, .85, 0.02, 0.2), PanelRevealBold = new(22, .62, 0.02, 0.2);
     internal static MotionSpec PanelReveal => Bold ? PanelRevealBold : PanelRevealFluid;
     internal static double RowActionSlide => Bold ? 28 : 10;
     internal static double FooterRise => Bold ? 24 : 10;
     internal static double CrossfadeRise => Bold ? 30 : 10;
-    internal static double ToastRise => Bold ? 56 : 16;
+    internal static double ToastRise => FluidPanel ? 12 : 16;
+    private static bool FluidPanel => Fluid;
     internal static double AccentBarRest => Bold ? 0 : .3;
     /// <summary>Delay before the nth visible row starts, capped so a full list never feels slow.</summary>
     internal static double Stagger(int index) => Bold ? Math.Clamp(index, 0, 8) * .04 : Fluid ? Math.Clamp(index, 0, 8) * .016 : 0;

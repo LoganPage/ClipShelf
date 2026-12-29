@@ -347,8 +347,9 @@ internal sealed class EdgeDockController : IDisposable
     internal void Reveal(bool animate = true)
     {
         if (!IsDocked || ShownFrame.IsEmpty) return;
-        SetCollapsedActivationGuard(false);
+        SetCollapsedActivationGuard(false); putIn = false;
         pointerAwaySince = null;
+        if (IsHidden) Wake();
         // Opened again: focus holds it until the pointer has been over it once more.
         pointerVisited = false;
         // A window hidden to the tray mid-slide keeps its partial position; settle it too.
@@ -379,6 +380,27 @@ internal sealed class EdgeDockController : IDisposable
         MoveFrame(EdgeDockPolicy.Hidden(Edge, ShownFrame, monitor.WorkArea, EdgeDockPolicy.StripThickness * Scale), animate && Animate);
     }
 
+    /// <summary>A shelf pinned open is an ordinary window, and is minimised like one.</summary>
+    internal Func<bool> Pinned { get; set; } = () => false;
+    private bool putIn, waking;
+
+    /// <summary>The taskbar asks the window in use to minimise. A docked shelf has its own way out of sight: it draws back to the edge.</summary>
+    /// <returns>False when it is to be minimised after all.</returns>
+    internal bool PutIn()
+    {
+        if (!IsDocked || ShownFrame.IsEmpty || moving || Pinned() || !window.IsVisible || window.WindowState != WindowState.Normal) return false;
+        if (IsHidden) { if (!IsAnimating) Reveal(); return true; } // On its way in already; or in, and called.
+        pointerAwaySince = null; AutoCollapsing?.Invoke(); Collapse();
+        putIn = IsHidden; return true; // Meant so: open settings do not call it out again.
+    }
+
+    /// <summary>A minimised window comes back where it was, out of sight, before it is shown.</summary>
+    private void Wake()
+    {
+        if (window.WindowState != WindowState.Minimized) return;
+        waking = true; try { window.WindowState = WindowState.Normal; } finally { waking = false; }
+    }
+
     /// <summary>Asked when a collapsed shelf becomes the active window: true when nobody meant it, and the shelf stays in.</summary>
     internal Func<bool>? Declines { get; set; }
     internal event Action? Ticked;
@@ -387,7 +409,9 @@ internal sealed class EdgeDockController : IDisposable
 
     private void Look()
     {
-        if (!IsDocked || moving || BarHeld || !window.IsVisible || window.WindowState != WindowState.Normal) return;
+        // Put down with every other window (Win+D), the shelf still has its bar on the screen, and that has to open it.
+        bool barAlone = IsHidden && flight is { Away: true } && window.WindowState == WindowState.Minimized;
+        if (!IsDocked || moving || BarHeld || !window.IsVisible || window.WindowState != WindowState.Normal && !barAlone) return;
         DateTime now = Clock();
         bool over = PointerOverWindow();
         // Just let go of, the bar lies under the pointer; it opens only when that has left and comes again.
@@ -397,10 +421,11 @@ internal sealed class EdgeDockController : IDisposable
             if (over && CursorOverride is null && ((GetAsyncKeyState(VkLButton) & 0x8000) != 0 || (GetAsyncKeyState(VkRButton) & 0x8000) != 0))
                 over = false;
             // A short dwell keeps a pointer that only crosses the screen edge from opening the shelf.
-            if (!over && !holdOpen()) { if (pointerOverSince is not null) flight?.Swell(false); pointerOverSince = null; return; }
+            bool held = holdOpen() && !putIn;
+            if (!over && !held) { if (pointerOverSince is not null) flight?.Swell(false); pointerOverSince = null; return; }
             if (pointerOverSince is null) flight?.Swell(true);
             pointerOverSince ??= now;
-            if (holdOpen()) Reveal();
+            if (held) Reveal();
             else if (now - pointerOverSince >= (Grows ? QuickReveal : RevealDelay))
             {
                 Reveal();
@@ -501,6 +526,8 @@ internal sealed class EdgeDockController : IDisposable
                 // The strip is the far edge of the window, which WindowChrome treats as a resize
                 // border. A collapsed shelf is only hovered, never resized from there.
                 handled = true; return new IntPtr(HtClient);
+            case 0x0112 when (wParam.ToInt64() & 0xFFF0) == 0xF020 && PutIn(): // WM_SYSCOMMAND, SC_MINIMIZE
+                handled = true; break;
             case WmDisplayChange:
                 window.Dispatcher.BeginInvoke(Reposition, DispatcherPriority.Background);
                 break;
@@ -589,7 +616,7 @@ internal sealed class EdgeDockController : IDisposable
 
     private void StateChanged()
     {
-        if (!IsDocked) return;
+        if (!IsDocked || waking) return;
         // Maximize/minimize suspend the dock. Returning to Normal restores the expanded position.
         if (window.WindowState == WindowState.Normal)
             window.Dispatcher.BeginInvoke(() => { if (IsDocked && !moving) Reveal(animate: false); }, DispatcherPriority.Background);

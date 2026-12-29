@@ -168,6 +168,7 @@ public static class RuntimeFeatureSwitches
         NativeWheel = InstantWheel = ClassicWheel = SnappyWheel = BalancedWheel = SoftWheel = false;
         WheelResponse = null; WheelPrewarmMs = 0; WheelLaunch = null;
         if (string.Equals(mode, "native", StringComparison.OrdinalIgnoreCase)) NativeWheel = true;
+        else if (string.Equals(mode, "quick", StringComparison.OrdinalIgnoreCase)) WheelLaunch = WheelScrollMotion.DefaultLaunchRatio;
         else if (string.Equals(mode, "snappy", StringComparison.OrdinalIgnoreCase)) ApplyPreset(response: 90, prewarmMs: 90, snappy: true);
         else if (string.Equals(mode, "balanced", StringComparison.OrdinalIgnoreCase)) ApplyPreset(response: 65, prewarmMs: 60, balanced: true);
         else if (string.Equals(mode, "soft", StringComparison.OrdinalIgnoreCase)) ApplyPreset(response: 45, prewarmMs: 0, soft: true);

@@ -67,13 +67,39 @@ internal static class PanelMotion
         Point at = System.Windows.Input.Mouse.GetPosition(row); return at.X >= 0 && at.Y >= 0 && at.X < row.ActualWidth && at.Y < row.ActualHeight;
     };
 
+    // While a drag chooses records, none of them unpacks its keys: five buttons for every record passed made the drag stumble. They come when it ends.
+    private static readonly System.Collections.Generic.List<DependencyObject> held = new();
+    private static bool holding;
+    internal static bool Holding
+    {
+        get => holding;
+        set
+        {
+            if (holding == value) return; holding = value;
+            if (value || held.Count == 0) return;
+            CompositionTarget.Rendering -= Unpack; CompositionTarget.Rendering += Unpack;
+        }
+    }
+    // One record with each frame, so that the end of the drag does not stall either.
+    private static void Unpack(object? sender, System.EventArgs e)
+    {
+        while (!holding && held.Count > 0)
+        {
+            var next = held[0]; held.RemoveAt(0);
+            if (!GetSelected(next) || GetRevealed(next)) continue;
+            SetRevealed(next, true); if (held.Count > 0) return;
+        }
+        CompositionTarget.Rendering -= Unpack;
+    }
+
     private static void IntentChanged(DependencyObject element, DependencyPropertyChangedEventArgs args)
     {
         bool unselected = args.Property == SelectedProperty && !(bool)args.NewValue;
         if (unselected && !GetFocused(element) && element is FrameworkElement keys && PointerOver(keys)) dismissed = element;
         else if (ReferenceEquals(dismissed, element) && (GetSelected(element) || GetFocused(element) || args.Property == HoveredProperty && !(bool)args.NewValue)) dismissed = null;
         if (ReferenceEquals(waiting, element)) { dwellTimer.Stop(); waiting = null; }
-        if (GetFocused(element) || GetSelected(element)) SetRevealed(element, true);
+        if (holding && args.Property == SelectedProperty) { if (GetSelected(element) && !GetRevealed(element)) { if (!held.Contains(element)) held.Add(element); return; } held.Remove(element); }
+        if (GetFocused(element) || GetSelected(element) && !held.Contains(element)) SetRevealed(element, true);
         else if (!GetHovered(element) || ReferenceEquals(dismissed, element)) { parting = unselected; try { SetRevealed(element, false); } finally { parting = false; } }
         else if (!GetRevealed(element))
         {
@@ -148,7 +174,8 @@ internal static class PanelMotion
     }
 
     /// <summary>Shows or hides button slots one after another; a hidden slot gives up its space once it has left.</summary>
-    internal static void Present(FrameworkElement[] slots, bool shown)
+    /// <param name="rises">It comes up from below and goes down again, whatever way the keys have.</param>
+    internal static void Present(FrameworkElement[] slots, bool shown, bool rises = false)
     {
         for (int index = 0; index < slots.Length; index++)
         {
@@ -159,27 +186,28 @@ internal static class PanelMotion
             if (shown && slot.Visibility != Visibility.Visible)
             {
                 slot.Visibility = Visibility.Visible;
-                slot.Opacity = 0; Shift(slot).X = MotionTokens.KeySlide; if (!first) MakeRoom(slot, -1);
+                slot.Opacity = 0; Shift(slot).X = rises || Fades ? 0 : MotionTokens.KeySlide; Shift(slot).Y = rises ? MotionTokens.KeySlide : 0; if (!first) MakeRoom(slot, -1, slots);
             }
             slot.IsHitTestVisible = shown;
             if (first || !Animates(slot))
             {
                 MotionDriver.Current.Cancel(slot);
-                slot.Opacity = shown ? 1 : 0; Shift(slot).Y = 0;
+                slot.Opacity = shown ? 1 : 0; Shift(slot).X = Shift(slot).Y = 0;
                 slot.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
                 continue;
             }
-            Move(slot, shown ? 1 : 0, shown ? 0 : MotionTokens.KeySlide / 2, 0, shown, shown ? MotionTokens.Stagger(index) / 2 : 0,
-                shown ? null : () => { if (!Equals(slot.Tag, false) || slot.Visibility != Visibility.Visible) return; MakeRoom(slot, 1); slot.Visibility = Visibility.Collapsed; }, arrive: MotionTokens.KeyReveal);
+            Move(slot, shown ? 1 : 0, shown || rises || Fades ? 0 : MotionTokens.KeySlide / 2, rises && !shown ? MotionTokens.KeySlide : 0, shown, shown && !Fades ? MotionTokens.Stagger(index) / 2 : 0,
+                shown ? null : () => { if (!Equals(slot.Tag, false) || slot.Visibility != Visibility.Visible) return; MakeRoom(slot, 1, slots); slot.Visibility = Visibility.Collapsed; }, arrive: MotionTokens.KeyReveal);
         }
     }
 
     /// <summary>The keys before one that comes or goes are laid out in their new places at once; they are seen to move there.</summary>
-    private static void MakeRoom(FrameworkElement slot, int way)
+    private static void MakeRoom(FrameworkElement slot, int way, FrameworkElement[] together)
     {
         if (slot.Parent is not Panel line) return; double wide = slot is Decorator { Child: FrameworkElement { Width: > 0 } key } ? key.Width : slot.ActualWidth;
         foreach (var other in line.Children.OfType<FrameworkElement>().TakeWhile(other => other != slot))
         {
+            if (Fades && together.Contains(other)) continue; // Those that fade in with it stand where they belong at once.
             if (!Equals(other.Tag, true) || other.Visibility != Visibility.Visible || !Animates(other) || other.ActualWidth <= 0) continue;
             var shift = Shift(other); double from = shift.X - way * wide; shift.X = from; MotionDriver.Current.Cancel(other, "panel-x");
             MotionDriver.Current.Animate(other, "panel-x", from, 0, MotionTokens.KeyReveal, value => shift.X = value);

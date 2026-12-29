@@ -1,3 +1,4 @@
+using System.Windows.Media.Effects;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -102,6 +103,7 @@ public static class ThemeManager
         ["TextTileBrush"]=("#EDF5FC","#1F3347"),["TextTileForeground"]=("#005FB8","#7CC4FA"),["FileTileBrush"]=("#ECF7EE","#1E3A28"),["FileTileForeground"]=("#107C10","#6CCB5F"),["ImageTileBrush"]=("#FDF4E7","#3F301E"),["ImageTileForeground"]=("#9D5D00","#FCE100"),
         ["BrandTextBrush"]=("#1A1A1A","#FFFFFF"),["SectionTitleBrush"]=("#1A1A1A","#FFFFFF"),
         ["ScrimBrush"]=("#33000000","#66000000"),
+        ["InkBrush"]=("#FFFFFF","#3A3A3A"),["InkLineBrush"]=("#DCE2EA","#5C5C5C"),
         ["ToastBrush"]=("#202020","#F3F3F3"),["ToastTextBrush"]=("#FFFFFF","#1A1A1A"),["ToastBorderBrush"]=("#1FFFFFFF","#1F000000"),
         ["SearchFocusBorderBrush"]=("#005FB8","#60CDFF"),["SearchRimBrush"]=("#DFDFDF","#3A3A3A"),
         ["FilterBarBrush"]=("#E8E8E8","#2A2A2A"),["FilterSelectionBrush"]=("#FFFFFF","#3C3C3C"),["FilterSelectionBorderBrush"]=("#DEDEDE","#4A4A4A"),["FilterSelectedTextBrush"]=("#005FB8","#60CDFF"),
@@ -154,7 +156,9 @@ public static class ThemeManager
             var shadow = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = blur, ShadowDepth = depth, Direction = 270, Opacity = opacity * strength, RenderingBias = System.Windows.Media.Effects.RenderingBias.Quality };
             shadow.Freeze(); return shadow;
         }
-        SetResource("TipShadow", Shadow(10, 2, .10)); SetResource("MenuShadow", Shadow(22, 6, .12)); SetResource("ToastShadow", Shadow(22, 6, .12));
+        SetResource("TipShadow", Shadow(10, 2, .10)); SetResource("MenuShadow", Shadow(22, 6, .12)); // Two layers, neither of them black: grey haze on white looks like dirt. A fine one tells the edge, a wide cool one the height.
+        Effect Tinted(double blur, double down, double strength) { var one = new DropShadowEffect { BlurRadius = blur, ShadowDepth = down, Direction = 270, Opacity = strength, Color = Parse(IsDark ? "#000000" : "#234C88") }; one.Freeze(); return one; }
+        SetResource("ToastShadow", Tinted(24, 6, IsDark ? .5 : .17)); SetResource("ToastNearShadow", Tinted(4, 1, IsDark ? .4 : .16));
         SetResource("TipRoom", new Thickness(12)); SetResource("MenuRoom", new Thickness(20, 16, 20, 28)); SetResource("MenuShiftX", -12d); SetResource("MenuShiftY", -8d); SetResource("SourceMenuOuterRoom", new Thickness(0)); SetResource("SourceMenuRoom", new Thickness(20, 16, 20, 28)); // A pop-up is placed without its outermost margin, so the room for the shadow lies one level in.
         SetResource("SourceMenuShiftX", -20d); SetResource("SourceMenuShiftY", -12d);
         // Switches are plain filled shapes: grey or blue ground, white knob, no outline.

@@ -10,6 +10,8 @@ internal sealed class WheelScrollMotion
     // or outpaces the current motion. 0 is the classic spring from rest (7.5% of a notch in
     // the first 16.7 ms); 0.6 moves about 26% in that frame and never brakes a gesture.
     internal const double DefaultLaunchRatio = .6;
+    /// <summary>What the app scrolls with: in the panel the classic spring from rest, chosen by the user on 29 December 2026.</summary>
+    internal static double AppLaunchRatio => RuntimeFeatureSwitches.PanelLayout ? 0 : DefaultLaunchRatio;
     // Settle once the remainder is below a fifth of a device pixel at 125% scale; the old
     // 0.04 DIP / 0.5 DIP/s tail kept re-arranging the list for ~100 ms of invisible motion.
     private const double SettleDistance = .15, SettleVelocity = 6;

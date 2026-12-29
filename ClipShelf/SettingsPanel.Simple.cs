@@ -115,7 +115,7 @@ public sealed partial class SettingsPanel
         // Its whole band takes the pointer, so nothing under the glass can be clicked.
         var band = new SmoothBorder { Child = header, Background = System.Windows.Media.Brushes.Transparent, VerticalAlignment = VerticalAlignment.Top };
         layers.Children.Add(scroller); layers.Children.Add(glass); layers.Children.Add(band);
-        scroller.ScrollChanged += (_, e) => { if (!ReferenceEquals(e.OriginalSource, scroller)) return; glass.SetOffset(scroller.VerticalOffset); if (toTop is not null) PanelMotion.Present([toTop], scroller.VerticalOffset > 44); if (e.VerticalChange != 0 && OpenAbout is { } about) about.IsOpen = false; };
+        scroller.ScrollChanged += (_, e) => { if (!ReferenceEquals(e.OriginalSource, scroller)) return; glass.SetOffset(scroller.VerticalOffset); if (toTop is not null) PanelMotion.Present([toTop], scroller.VerticalOffset > 44, rises: true); if (e.VerticalChange != 0 && OpenAbout is { } about) about.IsOpen = false; };
         // A control reached with the keyboard stops below the header, not under it.
         body.RequestBringIntoView += (_, e) =>
         {
@@ -195,6 +195,7 @@ public sealed partial class SettingsPanel
     private void ShowChoice(Button button, bool chosen)
     {
         button.Tag ??= "Picture"; // The template keeps the chosen one as it is under the pointer.
+        PressableMotion.SetIsEnabled(button, false); // What answers is the block that slides to it.
         button.BorderThickness = new Thickness(0); bool segment = Equals(button.Tag, "Segment"); // The ground alone tells, as in the filter.
         if (segment) { button.Background = System.Windows.Media.Brushes.Transparent; if (chosen && button.Parent is Panel { Tag: SegmentSlider slider } row) slider.Choose(row.Children.IndexOf(button)); }
         else { if (!button.Resources.MergedDictionaries.Contains(pictureLook)) button.Resources.MergedDictionaries.Add(pictureLook); button.SetResourceReference(BackgroundProperty, chosen ? "SelectedBrush" : "SettingsControlBrush"); }

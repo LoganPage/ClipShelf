@@ -27,6 +27,7 @@ internal static class FlightTests
             var store = new HistoryStore(Path.Combine(directory, "store-" + Guid.NewGuid().ToString("N")));
             store.Settings.HistoryEnabled = store.Settings.WatchScreenshots = store.Settings.LaunchAtLogin = false; store.Settings.PanelStyle = PanelStyle.Quiet; store.Settings.Theme = "Light";
             ThemeManager.Apply(store.Settings); DemoContent.Add(store);
+            new PanelTuning().Save(store.DirectoryPath); // These checks walk from one fixed look through all others, whatever the app starts with.
             var main = shelf = new MainWindow(store, true) { SuppressApplicationShutdownForDiagnostics = true };
             main.Show(); await Task.Delay(700);
             async Task Idle() => await main.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
@@ -99,6 +100,19 @@ internal static class FlightTests
                 Check(opened && dock.IsHidden, $"{side}: the edge answers in 60 ms, and a pointer that left at once closes it in 200 ms"); await Settle(); await Task.Delay(300); await Settle(); Check(fly.Away && fly.Now == fly.Seat, $"{side}: and it is the bar again");
                 pointer = inside; dock.Tick(); clock += TimeSpan.FromMilliseconds(60); dock.Tick(); await Settle(); await Task.Delay(300); await Settle(); Check(!fly.Away, $"{side}: open once more");
                 {
+                    // What the taskbar sends the window in use when its button is pressed.
+                    nint own = new System.Windows.Interop.WindowInteropHelper(main).Handle; void Taskbar() => SendMessage(own, 0x0112, 0xF020, 0); async Task Still() { await Settle(); await Task.Delay(300); await Settle(); }
+                    Taskbar(); bool goes = dock.IsHidden && dock.IsAnimating && main.WindowState == WindowState.Normal; Taskbar(); bool goesOn = dock.IsHidden; await Still();
+                    Check(goes && goesOn && dock.IsHidden && fly.Away && fly.Now == fly.Seat && main.WindowState == WindowState.Normal, $"{side}: the taskbar's button draws the open shelf back to the edge instead of minimising it");
+                    Taskbar(); await Still(); Check(!dock.IsHidden && !fly.Away && main.WindowState == WindowState.Normal, $"{side}: pressed again, it comes out");
+                    main.OpenSettings(); await Still(); Taskbar(); await Still(); dock.Tick(); await Still(); Check(dock.IsHidden && main.WindowState == WindowState.Normal, $"{side}: open settings do not call it out again"); dock.Reveal(); await Still(); main.CloseSettings(); await Still();
+                    main.SetDockPinned(true); Taskbar(); await Still(); Check(main.WindowState == WindowState.Minimized, $"{side}: locked open, it is minimised like any window"); main.WindowState = WindowState.Normal; await Still(); main.SetDockPinned(false); await Still();
+                    // Win+D minimises every window, but the bar stays on the screen.
+                    pointer = new(800 * unit, 800 * unit); if (!dock.IsHidden) dock.Collapse(); await Still(); main.WindowState = WindowState.Minimized; await Still(); bool alone = dock.IsHidden && fly.Air is { IsVisible: true };
+                    dock.Tick(); pointer = inside; dock.Tick(); clock += TimeSpan.FromMilliseconds(60); dock.Tick(); await Still(); dock.TryGetFrame(out Rect again);
+                    Check(alone && !dock.IsHidden && !fly.Away && main.WindowState == WindowState.Normal && Math.Abs(again.Left - home.Left) < 1.5 && Math.Abs(again.Top - home.Top) < 1.5, $"{side}: minimised with all windows, the bar still opens the shelf ({alone}, {main.WindowState}, {again} of {home})");
+                }
+                {
                     // The lock and staying on top are two things: neither key moves the other.
                     void Press(System.Windows.Controls.Button key) => key.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); bool top = store.Settings.AlwaysOnTop; store.Settings.AlwaysOnTop = false;
                     Check(main.DockPinButton.IsVisible && main.AlwaysOnTopButton.IsVisible, $"{side}: docked, both keys are there"); Press(main.DockPinButton); Check(store.Settings.EdgeDockPinned && !store.Settings.AlwaysOnTop && !main.Topmost, $"{side}: the lock only keeps it open");
@@ -158,4 +172,5 @@ internal static class FlightTests
         try { shelf?.Quit(); } catch (InvalidOperationException) { }
         Application.Current.Shutdown(error is null ? 0 : 1);
     }
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern nint SendMessage(nint window, int message, nint wParam, nint lParam);
 }

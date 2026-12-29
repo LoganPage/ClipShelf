@@ -168,7 +168,7 @@ public sealed class HistoryListBox : ListBox
         // and read as a sequence of tiny starts and stops.
         wheelMotion.ResponseFrequency = RuntimeFeatureSwitches.WheelResponse
             ?? WheelScrollMotion.DefaultResponseFrequency;
-        wheelMotion.LaunchRatio = RuntimeFeatureSwitches.WheelLaunch ?? WheelScrollMotion.DefaultLaunchRatio;
+        wheelMotion.LaunchRatio = RuntimeFeatureSwitches.WheelLaunch ?? WheelScrollMotion.AppLaunchRatio;
         bool immediate = !MotionPolicy.Allows(MotionDomain.DirectManipulation) || directInput || RuntimeFeatureSwitches.InstantWheel;
         double current = hasRequestedOffset ? requestedOffset : wheelPanel.VerticalOffset;
         double target = Math.Clamp(current + distance, 0, maximum);

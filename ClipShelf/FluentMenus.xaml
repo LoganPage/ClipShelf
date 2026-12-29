@@ -3,7 +3,7 @@
  <Style x:Key="FluentMenuItem" TargetType="MenuItem">
   <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
   <Setter Property="Background" Value="Transparent"/>
-  <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI"/>
+  <Setter Property="FontFamily" Value="{DynamicResource UiFont}"/>
   <Setter Property="FontSize" Value="13"/>
   <Setter Property="MinHeight" Value="{DynamicResource MenuItemMinHeight}"/>
   <Setter Property="Padding" Value="{DynamicResource MenuItemPadding}"/>

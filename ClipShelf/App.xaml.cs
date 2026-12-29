@@ -44,6 +44,7 @@ public partial class App : Application
         if (e.Args.Length == 2 && e.Args[0] == "--edge-dock-motion-test") { await EdgeDockMotionProbe.RunAsync(e.Args[1]); return; }
         if (e.Args.Length == 2 && e.Args[0] == "--runtime-switch-test") { await RuntimeFeatureSwitchTests.RunAsync(e.Args[1]); return; }
         if (e.Args.Length >= 2 && e.Args[0] == "--preview-cycle-test") { await PreviewCycleTests.RunAsync(e.Args[1], e.Args[2..]); return; }
+        if (e.Args.Length == 2 && e.Args[0] == "--panel-scroll-test") { await PanelScrollProbe.RunAsync(e.Args[1]); return; }
         if (e.Args.Length == 2 && e.Args[0] == "--panel-latency-test") { await PanelLatencyProbe.RunAsync(e.Args[1]); return; }
         if (e.Args.Length >= 2 && e.Args[0] == "--handover-probe") { if (e.Args.Length == 3 && e.Args[2] == "fold") await HandoverProbe.FoldAsync(e.Args[1]); else if (e.Args.Length == 3 && e.Args[2].StartsWith("turn")) await HandoverProbe.TurnAsync(e.Args[1], e.Args[2] == "turn-look"); else await HandoverProbe.RunAsync(e.Args[1], e.Args.Length == 3); return; }
         if (e.Args.Length == 2 && e.Args[0] == "--switch-test") { await SwitchTests.RunAsync(e.Args[1]); return; }
@@ -229,6 +230,7 @@ public partial class App : Application
             "--flight-test" => "flight-results.json",
             "--motion-demo-test" => "motion-demo-results.json",
             "--panel-latency-test" => "panel-latency-results.json",
+            "--panel-scroll-test" => "panel-scroll-results.json",
             "--preview-cycle-test" => "preview-cycle-results.json",
             "--motion-test" => "motion-system-results.json",
             "--type-filter-test" => "type-filter-results.json",

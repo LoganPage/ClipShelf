@@ -133,7 +133,7 @@ public sealed partial class SettingsPanel
         up.FontSize = 14 * RowActionStrip.Evenness("\uE898"); up.SetResourceReference(ForegroundProperty, "MutedBrush"); up.MouseEnter += (_, _) => up.SetResourceReference(ForegroundProperty, "TextBrush"); up.MouseLeave += (_, _) => up.SetResourceReference(ForegroundProperty, "MutedBrush");
         up.Content = new HeavySign("\uE898"); System.Windows.Shell.WindowChrome.SetIsHitTestVisibleInChrome(up, true);
         up.Click += (_, _) => { var page = (SmoothScrollViewer)body.Parent; if (!MotionPolicy.Allows(MotionDomain.SharedIndicator) || !page.GlideToTop()) page.ScrollToTop(); };
-        toTop = new SmoothBorder { Child = up, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(toTop, 1); header.Children.Add(toTop); PanelMotion.Present([toTop], false);
+        toTop = new SmoothBorder { Child = up, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center }; Grid.SetColumn(toTop, 1); header.Children.Add(toTop); PanelMotion.Present([toTop], false, rises: true);
         foreach (var page in pages) FoldLongNotes(page.Content);
         foreach (var page in pages) SpaceGroups(page.Content);
         ApplyPanelLook();

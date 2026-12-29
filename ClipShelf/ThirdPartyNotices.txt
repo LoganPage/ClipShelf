@@ -35,3 +35,8 @@ IPNetwork2 2.1.2: see Licenses/IPNetwork-BSD.txt.
 QR code generation: QRCoder 1.6.0
 https://github.com/codebude/QRCoder
 Copyright (c) 2013-2018 Raffael Herrmann. MIT; same terms as the MIT License above.
+
+
+Interface font: Noto Sans SC (Medium, Bold), unmodified
+https://github.com/notofonts/noto-cjk
+© 2014-2021 Adobe (http://www.adobe.com/). SIL Open Font License 1.1; see Licenses/NotoSansSC-OFL.txt.

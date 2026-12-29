@@ -14,8 +14,8 @@ internal static class ToastMotion
         if (!Animates(toast)) { Rest(toast); return; }
         TranslateTransform shift = Shift(toast);
         if (fresh) { toast.Opacity = 0; shift.Y = Side(toast) * MotionTokens.ToastRise; }
-        MotionDriver.Current.Animate(toast, "toast-y", shift.Y, 0, MotionTokens.Insert, value => shift.Y = value);
-        MotionDriver.Current.Animate(toast, "toast-opacity", toast.Opacity, 1, MotionTokens.InsertFade, value => toast.Opacity = value);
+        MotionDriver.Current.Animate(toast, "toast-y", shift.Y, 0, MotionTokens.ToastCome, value => shift.Y = Whole(toast, value));
+        MotionDriver.Current.Animate(toast, "toast-opacity", toast.Opacity, 1, MotionTokens.ToastFade, value => toast.Opacity = value);
     }
 
     internal static void Hide(FrameworkElement toast)
@@ -23,8 +23,8 @@ internal static class ToastMotion
         if (toast.Visibility != Visibility.Visible) return;
         if (!Animates(toast) || !toast.IsVisible) { toast.Visibility = Visibility.Collapsed; Rest(toast); return; }
         TranslateTransform shift = Shift(toast);
-        MotionDriver.Current.Animate(toast, "toast-y", shift.Y, (Side(toast) > 0 ? Math.Max(shift.Y, 0) : Math.Min(shift.Y, 0)) + Side(toast) * MotionTokens.ToastRise / 2, MotionTokens.Remove, value => shift.Y = value);
-        MotionDriver.Current.Animate(toast, "toast-opacity", toast.Opacity, 0, MotionTokens.Remove, value => toast.Opacity = value,
+        MotionDriver.Current.Animate(toast, "toast-y", shift.Y, (Side(toast) > 0 ? Math.Max(shift.Y, 0) : Math.Min(shift.Y, 0)) + Side(toast) * MotionTokens.ToastRise / 2, MotionTokens.ToastLeave, value => shift.Y = Whole(toast, value));
+        MotionDriver.Current.Animate(toast, "toast-opacity", toast.Opacity, 0, MotionTokens.ToastLeave, value => toast.Opacity = value,
             () => { toast.Visibility = Visibility.Collapsed; Rest(toast); });
     }
 
@@ -35,8 +35,11 @@ internal static class ToastMotion
         Shift(toast).Y = distance > 0 ? distance : distance * .15; toast.Opacity = Math.Clamp(1 - Math.Max(0, distance) / 90, .25, 1);
     }
 
-    /// <summary>One that stands at the top comes from above and goes there.</summary>
-    private static int Side(FrameworkElement toast) => toast.VerticalAlignment == VerticalAlignment.Top ? -1 : 1;
+    /// <summary>On whole pixels only: between two of them the letters are drawn anew each frame and seem to shake.</summary>
+    private static double Whole(FrameworkElement toast, double value) { double scale = VisualTreeHelper.GetDpi(toast).DpiScaleY; return Math.Round(value * scale) / scale; }
+
+    /// <summary>Words in the header's line only fade: they belong to it and come from nowhere.</summary>
+    private static int Side(FrameworkElement toast) => toast.VerticalAlignment == VerticalAlignment.Top ? 0 : 1;
 
     private static bool Animates(FrameworkElement toast) => RuntimeFeatureSwitches.FluidMotion && toast.IsLoaded
         && MotionPolicy.Allows(MotionDomain.Overlay);

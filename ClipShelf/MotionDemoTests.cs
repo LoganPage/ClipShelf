@@ -120,6 +120,7 @@ internal static class MotionDemoTests
             // The real main window in dev mode, on a throwaway store and without clipboard integration.
             var store = new HistoryStore(Path.Combine(directory, "store-" + Guid.NewGuid().ToString("N")));
             DemoContent.Add(store);
+            new PanelTuning().Save(store.DirectoryPath); // These checks walk from one fixed look through all others, whatever the app starts with.
             var main = new MainWindow(store, true) { Left = -12000, Top = -12000, ShowActivated = false };
             window = main; main.Show(); await Task.Delay(400);
             main.OpenLabWindow(); main.OpenMotionDemo(); await Task.Delay(300);
@@ -272,6 +273,30 @@ internal static class MotionDemoTests
                     Check(toTop.IsVisible, $"{style}: away from the top there is a way back");
                     double[] way = Enumerable.Range(0, 61).Select(step => HistoryListBox.GlideOffset(5000, step / 60d)).ToArray(), speeds = way.Zip(way.Skip(1), (a, b) => a - b).ToArray();
                     Check(way[0] == 5000 && way[60] == 0 && speeds.Zip(speeds.Skip(1), (a, b) => a > b).All(slower => slower), $"{style}: the way back starts where the list is, fastest at once and slower all the way");
+                    if (name.EndsWith("Quiet-Light", StringComparison.Ordinal))
+                    {
+                        // The way back comes from below and goes down again; the keys for the selection follow the same choice as a record's own.
+                        var usually = main.Tuning; double stood = scroll.VerticalOffset; var place = (FrameworkElement)toTop.Parent; var keys = (FrameworkElement)main.CopyButton.Parent;
+                        async Task<(double X, double Y)> Farthest(FrameworkElement part, Action act)
+                        {
+                            double x = 0, y = 0; EventHandler look = (_, _) => { if (part.RenderTransform is TranslateTransform at && part.Visibility == Visibility.Visible) { x = Math.Max(x, Math.Abs(at.X)); y = Math.Max(y, at.Y); } };
+                            CompositionTarget.Rendering += look; act(); await Task.Delay(500); await Idle(); CompositionTarget.Rendering -= look; return (x, y);
+                        }
+                        foreach (string way2 in new[] { "Slide", "Fade" })
+                        {
+                            main.ChoosePanelTuning(usually with { RowKeys = way2 }); await Task.Delay(200); await Idle(); bool fades = way2 == "Fade";
+                            var down = await Farthest(place, () => scroll.ScrollToTop()); var up = await Farthest(place, () => scroll.ScrollToVerticalOffset(stood));
+                            Check(down.X < .5 && up.X < .5 && down.Y > 8 && up.Y > 8 && toTop.IsVisible, $"{way2}: the way back rises from below and sinks again ({up}, {down})");
+                            var come = await Farthest(keys, () => { main.HistoryList.SelectedIndex = 4; main.HistoryList.SelectedItems.Add(main.HistoryList.Items[5]); }); bool there = main.CopyButton.IsVisible; var go = await Farthest(keys, () => main.HistoryList.UnselectAll());
+                            Check(there && !main.CopyButton.IsVisible && (fades ? come.X < .5 && go.X < .5 : come.X > 8 && go.X > 4) && come.Y < .5 && go.Y < .5, $"{way2}: the keys for the selection come and go as the records' own do ({come}, {go})");
+                        }
+                        main.ChoosePanelTuning(usually); await Task.Delay(300); ToastMotion.Hide(main.Toast); await Task.Delay(300); await Idle();
+                        // A drag over records unpacks no keys until it ends.
+                        main.BeginRowPointer(3, new Point(150, main.ListTopInset + main.PanelRowHeight * .5), ModifierKeys.None); main.StartDragForTest(new Point(150, main.ListTopInset + main.PanelRowHeight * 3.5)); await Task.Delay(200); await Idle();
+                        RowActionStrip[] Chosen() => Descendants<RowActionStrip>(main.HistoryList).Where(strip => strip.IsVisible && PanelMotion.GetSelected(strip)).ToArray();
+                        int during = Chosen().Count(PanelMotion.GetRevealed), chosenRows = Chosen().Length; main.CompleteRowPointer(new Point(150, main.ListTopInset + main.PanelRowHeight * 3.5)); await Task.Delay(500); await Idle();
+                        Check(chosenRows > 1 && during <= 1 /* the one pressed was chosen before the drag */ && Chosen().All(PanelMotion.GetRevealed), $"Records passed by a drag show their keys when it ends ({during} of {chosenRows} before)"); main.HistoryList.UnselectAll(); scroll.ScrollToVerticalOffset(stood); await Task.Delay(300); ToastMotion.Hide(main.Toast); await Task.Delay(400); await Idle();
+                    }
                     toTop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(900); await Idle();
                     Check(scroll.VerticalOffset < 1 && !toTop.IsVisible && main.HistoryList.SelectedItems.Count == 0, $"{style}: it returns to the first record, then leaves ({scroll.VerticalOffset})");
                     scroll.ScrollToVerticalOffset(main.PanelRowHeight * 2.6); main.HistoryList.SelectedIndex = 5; await Task.Delay(300); await Idle();
@@ -287,8 +312,8 @@ internal static class MotionDemoTests
                     Check(toTop.IsVisible && Math.Abs(Right(toTop) - Left(star)) < 1 && Math.Abs(Right(star) - Left(main.PinButton)) < 1 && Descendants<Button>(main.TypeFilterRow).Single(button => AutomationProperties.GetName(button) == "预览选中的 2 条记录") is var eye && Math.Abs(Right(main.PinButton) - Left(eye)) < 1 && Math.Abs(Right(eye) - Left(main.CopyButton)) < 1 && Left(main.CopyButton) < Left(main.DeleteButton), $"{style}: back to top, then favorite, pin, preview, copy, delete");
                     Check(main.CopyButton.IsVisible && Right(main.FolderFilterButton) < Left(main.CopyButton) && Right(main.DeleteButton) <= main.ActualWidth - 7, $"{style}: a selection brings its actions to the end of the second line");
                     main.OfferUpdateForTest(new Version(9, 9, 9)); await Idle(); var offer = Descendants<Button>(main.TypeFilterRow).Single(button => button.Name == "PanelUpdateButton");
-                    Check(offer.IsVisible && Descendants<TextBlock>(offer).Last().Text == "更新到 9.9.9" && Right(main.FolderFilterButton) <= Left(offer) && Right(offer) <= Left(toTop), $"{style}: a new version is offered beside the source, clear of the actions"); Capture(main, name + "-update.png");
-                    main.OfferUpdateForTest(new Version(9, 9, 9), 42); await Idle(); Check(Descendants<TextBlock>(offer).Last().Text == "下载中 42%", $"{style}: then it says how far it is"); main.OfferUpdateForTest(null); await Idle(); Check(!offer.IsVisible, $"{style}: without a new version nothing stands there");
+                    Check(offer.IsVisible && AutomationProperties.GetName(offer).StartsWith("有新版 9.9.9") && Descendants<UpdateRing>(offer).Single().Shown == "Arrow" && Right(main.FolderFilterButton) <= Left(offer) && Right(offer) <= Left(toTop), $"{style}: a new version is offered beside the source, clear of the actions"); Capture(main, name + "-update.png");
+                    main.OfferUpdateForTest(new Version(9, 9, 9), 42); await Idle(); await Task.Delay(400); await Idle(); Check(AutomationProperties.GetName(offer).StartsWith("下载中 42%") && Math.Abs(Descendants<UpdateRing>(offer).Single().Filled - .42) < .01, $"{style}: then it says how far it is"); main.OfferUpdateForTest(null); await Idle(); Check(!offer.IsVisible, $"{style}: without a new version nothing stands there");
                     var lineTwo = Descendants<TextBlock>(main.TypeFilterRow).Where(text => text.IsVisible && Words(text) is { Length: > 0 } words && words[0] < '\uE000').Select(Words).ToArray();
                     Check(lineTwo.SequenceEqual(new[] { "全部来源" }), $"{style}: the second line names only the source ({string.Join(" | ", lineTwo)})");
                     var strip = Descendants<StackPanel>(LiveRows().First(row => row.TranslatePoint(new Point(), main).Y > 200)).Single(part => part.Name == "RowActions"); PanelMotion.SetRevealed(strip, true);
@@ -313,7 +338,7 @@ internal static class MotionDemoTests
                         async Task Drag(double to, bool top, string shot) { int at = (int)((At(2.5).Y - main.ListTopInset + scroll.VerticalOffset) / main.PanelRowHeight); main.BeginRowPointer(at, At(2.5), ModifierKeys.None); main.StartDragForTest(At(to)); await Task.Delay(450); await Idle();
                             double middle = main.Toast.TranslatePoint(new Point(0, main.Toast.ActualHeight / 2), main.TypeFilterRow).Y, end = main.Toast.TranslatePoint(new Point(main.Toast.ActualWidth, 0), main).X, begin = main.Toast.TranslatePoint(new Point(), main).X; if (shot != "") Capture(main, name + shot);
                             Check(main.Toast.IsVisible && ToastWords(main).StartsWith("已选 ") && main.ToastAtTop == top && top == (Math.Abs(middle - main.TypeFilterRow.ActualHeight / 2) < 1) && (!top || begin >= Right(main.FolderFilterButton) && end <= Left(toTop.IsVisible ? toTop : star)), $"{style}: dragging {(to < 2.5 ? "up" : "down")} says how many {(top ? "in the header's second line" : "at the bottom")} ({ToastWords(main)}, {begin:0} to {end:0})"); }
-                        await Drag(.5, true, "-drag-up.png"); await Drag(3.5, false, ""); main.CompleteRowPointer(At(3.5)); main.HistoryList.UnselectAll(); await Task.Delay(400);
+                        await Drag(.5, true, "-drag-up.png"); await Drag(3.5, false, ""); main.AdvanceDragFrame(At(.5), .001); await Task.Delay(300); Check(main.ToastAtTop, "Turning upwards in the middle of a drag takes the count along"); main.AdvanceDragFrame(At(3.5), .001); await Task.Delay(300); Check(!main.ToastAtTop, "and downwards again"); main.CompleteRowPointer(At(3.5)); main.HistoryList.UnselectAll(); await Task.Delay(400);
                         main.ChoosePanelTuning(kept with { DragHint = "Bottom" }); await Drag(.5, false, ""); main.CompleteRowPointer(At(.5)); main.HistoryList.UnselectAll(); main.ChoosePanelTuning(kept); await Task.Delay(400);
                     }
                     scroll.ScrollToEnd(); await Task.Delay(150); await Idle(); int last = main.HistoryList.Items.Count - 1;
@@ -473,7 +498,34 @@ internal static class MotionDemoTests
                 int heavy = Descendants<TextBlock>(main.HeaderPanel).Count(text => text.IsVisible && text.Opacity > 0 && text.FontWeight == FontWeights.SemiBold);
                 Check(sizes.Length == 4 && heavy == 1 && sizes.All(size => size.FontSize == value || size.FontSize == value - 2 || size.FontSize == value + 2) && sizes.Select(size => size.Item2).Distinct().Count() == 1 && sizes.All(size => size.FontWeight == FontWeights.Normal || size.FontWeight == FontWeights.SemiBold && size.FontSize == value + 2) && Descendants<CachedHistoryRow>(main.HistoryList).All(row => row.CacheMode is null), $"The panel's text uses one font and three sizes, each following the setting, of all only the chosen filter in bold; records are drawn like the first line ({string.Join(" | ", sizes)})");
             }
-            foreach (var (value, label) in PanelTuning.Fonts) await Look("font-" + label.Length, defaults with { Font = value });
+            { var plain = Descendants<TextBlock>(main).Where(text => text.IsVisible && text.Text.Length > 0 && !text.FontFamily.Source.Contains("Icons") && RenderOptions.GetClearTypeHint(text) != ClearTypeHint.Enabled).Select(text => text.Text).ToArray(); Check(plain.Length == 0 && RenderOptions.GetClearTypeHint(main.ToastText) == ClearTypeHint.Enabled && main.Toast.Effect is null, $"Every text keeps its fine edges, the records' and the message's too ({string.Join(", ", plain)})"); }
+            for (int font = 0; font < PanelTuning.Fonts.Length; font++) await Look("font-" + font, defaults with { Font = PanelTuning.Fonts[font].Value });
+            {
+                string empty = Path.Combine(store.DirectoryPath, "no-look-yet"); Directory.CreateDirectory(empty); Check(PanelTuning.Load(empty) == PanelTuning.Decided && PanelTuning.Decided is { Filter: "Plain", Choice: "Plain", Radius: 6, BodySize: 13, RowKeys: "Fade", KeysWhenSeveral: false, DragHint: "Bottom", Dwell: 200, Dock: "Grow", Text: "Sharp" }, "A new user starts with the look settled on the board");
+                async Task<List<double>> Watch(Func<double> at, Action act) { var seen = new List<double>(); EventHandler see = (_, _) => seen.Add(at()); CompositionTarget.Rendering += see; act(); await Task.Delay(900); await Idle(); CompositionTarget.Rendering -= see; return seen; }
+                void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                foreach (string look in new[] { "Plain", "Raised" })
+                {
+                    await Look("glide-look", defaults with { Filter = look, Choice = look }); Click(main.FilterAllButton); await Task.Delay(900); await Idle();
+                    double each = main.FilterTextButton.ActualWidth; double Left() => ((TranslateTransform)main.TypeFilterSelection.RenderTransform).X; double Wide() => main.TypeFilterSelection.Width;
+                    var run = await Watch(() => Left() + Wide() / 2 - each / 2, () => Click(main.FilterTextButton)); Check(run.Max() > each * 1.03 && run.Max() < each * 1.25 && Math.Abs(Left() - each) < .6 && Math.Abs(Wide() - each) < .6, $"{look}: the filter's block runs a little past the next place and springs back ({run.Max() / each:0.00})");
+                    var ends = await Watch(() => Left() < -.01 ? -1000 : Wide(), () => Click(main.FilterAllButton)); Check(ends.Min() > each * .75 && ends.Min() < each * .99 && Math.Abs(Left()) < .6 && Math.Abs(Wide() - each) < .6, $"{look}: at the end of the bar it is pressed together, never drawn past it ({ends.Min() / each:0.00})");
+                    main.OpenSettings(); await Task.Delay(500); await Idle(); var page = (SettingsPanel)main.SettingsContent.Content; page.ShowPage("数据与清理"); await Task.Delay(500); await Idle();
+                    var days = Descendants<Button>(page).Where(part => part.IsVisible && Equals(part.Tag, "Segment") && part.Content is "7 天" or "30 天" or "90 天").ToArray(); var slider = (SegmentSlider)((FrameworkElement)days[0].Parent).Tag;
+                    Click(days[0]); await Task.Delay(900); var slid = await Watch(() => slider.At, () => Click(days[1])); Check(slid.Max() > 1.05 && slid.Max() < 1.2 && slider.At == 1, $"{look}: the settings' block does the same ({slid.Max():0.00})");
+                    var wall = await Watch(() => ((TranslateTransform)slider.Block.RenderTransform).X + slider.Block.Width, () => Click(days[2])); Check(wall.Max() <= ((FrameworkElement)days[0].Parent).ActualWidth + .01 && slider.At == 2, look + ": and stays inside its track at the end");
+                    Check(days.Append(main.FilterTextButton).All(part => !PressableMotion.GetIsEnabled(part) && PressableMotion.ScaleOf(part) is null), look + ": the names themselves do not swell or shrink"); Click(days[1]); await Task.Delay(300);
+                    var clear = Descendants<Button>(page).Single(part => part.Name == "ClearHistoryButton"); var whole = (FrameworkElement)((FrameworkElement)clear.Parent).Parent; double lineHeight = whole.ActualHeight; Click(clear); await Task.Delay(900); await Idle();
+                    var heights = await Watch(() => whole.ActualHeight, () => Click(Descendants<Button>(whole).Single(part => part.Name == "AskingBack"))); double step = heights.Zip(heights.Skip(1), (a, b) => a - b).LastOrDefault(change => change != 0); Check(whole.ActualHeight == lineHeight && Math.Abs(step) <= 1.01, $"{look}: a question taken back closes to the very height of its line, without a last jump ({step:0.0})");
+                    main.CloseSettings(); await Task.Delay(500); await Idle();
+                }
+                Check(RuntimeFeatureSwitches.WheelLaunch is null && WheelScrollMotion.AppLaunchRatio == 0, "The wheel starts softly from rest, the classic way, without anything chosen on the board");
+                var pressing = RowActionStrip.Pressing; main.HistoryList.Focus(); var stays = System.Windows.Input.Keyboard.FocusedElement; RowActionStrip.Pressing = () => true;
+                foreach (var key in new[] { main.CopyButton, main.PinButton, main.DeleteButton, main.FilterTextButton }) key.Focus();
+                Check(stays is not null && ReferenceEquals(System.Windows.Input.Keyboard.FocusedElement, stays), "A key pressed with the mouse leaves the keyboard in the list, so the space key shows the preview and never presses the key again"); RowActionStrip.Pressing = pressing;
+                ThemeManager.Apply(new AppSettings { Theme = "Light" }); main.ChoosePanelTuning(defaults); await Settle();
+            }
+            Check(new[] { 400, 700 }.All(weight => new Typeface(PanelTuning.Face("Noto Sans SC"), FontStyles.Normal, FontWeight.FromOpenTypeWeight(weight), FontStretches.Normal).TryGetGlyphTypeface(out var face) && face.FontUri.LocalPath.EndsWith(weight == 400 ? "Medium.otf" : "Bold.otf", StringComparison.OrdinalIgnoreCase)), "The letters that come with the app are found, one file for each weight");
             main.ChoosePanelTuning(defaults with { Radius = 9.4, Dwell = 420 }); // Not the defaults, so remembering shows.
             Check(PanelTuning.Load(store.DirectoryPath) == main.Tuning && main.Tuning != defaults, "The chosen look is remembered"); main.ChoosePanelTuning(defaults); tunedScroll.ScrollToTop(); await Settle();
             store.Remove(filler.Select(item => item.Id).ToArray()); ThemeManager.Apply(new AppSettings { Theme = "Light" }); await Settle();
@@ -857,8 +909,8 @@ internal static class MotionDemoTests
             // Intended change: every message floats in from below; the second line keeps the source and the count.
             main.HistoryList.UnselectAll(); string Red() => main.FindResource("PanelCloseBrush").ToString()!; string Blue() => main.FindResource("AccentBrush").ToString()!; Button Undo() => Descendants<Button>(main.Toast).Single();
             main.ShowStatus("已复制"); await Settle(); Check(main.Toast.Visibility == Visibility.Visible && main.Toast.Opacity == 1 && ToastWords(main) == "已复制" && !Undo().IsVisible, "A message lifts in and settles"); Capture(main, Path.Combine(directory, "status.png"));
-            main.ShowStatus("新截图已收录并复制"); await Settle(); Check(ToastWords(main) == "已收录 1 张新截图" && System.Windows.Documents.TextElement.GetForeground(ToastNumber(main)).ToString() == Blue(), "A new screenshot is counted in blue");
-            main.ShowStatus("新截图已收录并复制"); await Settle(); Check(ToastWords(main) == "已收录 2 张新截图", "The next one soon after is added to it");
+            main.ShowStatus("新截图已收录并复制"); await Settle(); Check(ToastWords(main) == "已收录 1 张截图" && System.Windows.Documents.TextElement.GetForeground(ToastNumber(main)).ToString() == Blue(), "A new screenshot is counted in blue");
+            main.ShowStatus("新截图已收录并复制"); await Settle(); Check(ToastWords(main) == "已收录 2 张截图", "The next one soon after is added to it");
             {
                 var pane = Descendants<GlassPane>(main.Toast).Single(); var defaultsNow = main.Tuning; double size = main.Toast.ActualWidth;
                 Rect Under() { var place = pane.TransformToVisual(main.HistoryList).TransformBounds(new Rect(pane.RenderSize)); place.Inflate(2 * pane.BlurRadius, 2 * pane.BlurRadius); return place; }
@@ -868,21 +920,34 @@ internal static class MotionDemoTests
                     foreach (var (value, _) in PanelTuning.Glasses)
                     {
                         main.ChoosePanelTuning(main.Tuning with { Glass = value }); main.ShowStatus("恢复了 2 条记录"); await Settle(); Capture(main, Path.Combine(directory, $"toast-glass-{theme}-{value}.png"));
-                        Check(main.Toast.IsVisible && pane.BlurRadius == main.Tuning.GlassLook.Blur && pane.Strength == main.Tuning.GlassLook.Tint && ReferenceEquals(pane.Below, main.HistoryList) && pane.Seen == Under(), $"The message is the chosen glass {value} over the records at its place ({pane.Seen}, {Under()})");
+                        Check(main.Toast.IsVisible && pane.BlurRadius == main.Tuning.GlassLook.Blur && pane.Strength == main.Tuning.ToastTint && ReferenceEquals(pane.Below, main.HistoryList) && pane.Seen == Under(), $"The message is the chosen glass {value} over the records at its place ({pane.Seen}, {Under()})");
                     }
                 }
                 ToastMotion.Push(main.Toast, 9); Check(pane.Seen == Under(), "The glass follows the message as it is moved"); main.ReleasePanelToast(9);
                 ThemeManager.Apply(new AppSettings { Theme = "Light" }); main.ChoosePanelTuning(defaultsNow); ToastMotion.Hide(main.Toast); await Settle(); Check(pane.Below is null, "Hidden, it draws nothing"); main.ShowStatus("新截图已收录并复制"); main.ShowStatus("新截图已收录并复制"); await Settle();
                 var number = ToastNumber(main); main.ShowStatus("新截图已收录并复制"); await Task.Delay(50); Capture(main, Path.Combine(directory, "number-rolling.png")); Check(ReferenceEquals(number, ToastNumber(main)) && number.Value == 3 && MotionDriver.Current.HasChannels(number), "Only the number rolls to its new value"); await Settle();
+                {
+                    var seen = new List<double>(); EventHandler see = (_, _) => seen.Add(number.Shown); CompositionTarget.Rendering += see; int until = number.Value + 9; while (number.Value < until) { main.ShowStatus("新截图已收录并复制"); await Task.Delay(40); }
+                    await Task.Delay(500); CompositionTarget.Rendering -= see; var steps = seen.Zip(seen.Skip(1), (a, b) => b - a).ToArray(); Check(steps.All(step => step >= -.02) && steps.Max() < 1.6 && number.Shown == until, $"Counts that come quickly make one movement that never starts over (largest step {steps.Max():0.00}, {steps.Min():0.00})");
+                }
                 ToastMotion.Push(main.Toast, 8); main.ReleasePanelToast(8); await Settle(); Check(main.Toast is { Visibility: Visibility.Visible, Opacity: 1 }, "Pushed only a little, the message springs back");
                 ToastMotion.Push(main.Toast, 40); Capture(main, Path.Combine(directory, "toast-pushed.png")); main.ReleasePanelToast(40); await Settle(); Check(main.Toast.Visibility != Visibility.Visible, "Pushed down, it leaves at once");
-                main.ShowStatus("新截图已收录并复制"); await Settle(); Check(ToastWords(main) == "已收录 1 张新截图" && main.Toast.Opacity == 1, "The next message arrives whole");
+                main.ShowStatus("新截图已收录并复制"); await Settle(); Check(ToastWords(main) == "已收录 1 张截图" && main.Toast.Opacity == 1, "The next message arrives whole");
             } Capture(main, Path.Combine(directory, "toast-shot.png"));
-            main.ShowStatus("新图片已收录：IMG 3 张.png"); Check(ToastWords(main) == "已收录 1 张新图片", "Another kind starts its own count");
+            main.ShowStatus("新图片已收录：IMG 3 张.png"); Check(ToastWords(main) == "已收录 1 张图片", "Another kind starts its own count");
             int stock = store.Items.Count; main.HistoryList.SelectedIndex = 1; main.HistoryList.SelectedItems.Add(main.HistoryList.Items[2]); await Idle(); main.DeleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(500); await Idle();
-            Check(store.Items.Count == stock - 2 && ToastWords(main) == "已删除 2 条记录" && System.Windows.Documents.TextElement.GetForeground(ToastNumber(main)).ToString() == Red() && Undo().IsVisible && Undo().Foreground.ToString() == Red(), "Deleting is counted in red, with a red undo beside it"); Capture(main, Path.Combine(directory, "toast-deleted.png"));
-            Undo().RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(400); await Idle(); Check(store.Items.Count == stock && ToastWords(main) == "已恢复 2 条记录" && !Undo().IsVisible, "It brings them back"); main.HistoryList.UnselectAll();
+            Check(store.Items.Count == stock - 2 && ToastWords(main) == "已删除 2 条" && System.Windows.Documents.TextElement.GetForeground(ToastNumber(main)).ToString() == Red() && Undo().IsVisible && Undo().Foreground.ToString() == Red(), "Deleting is counted in red, with a red undo beside it"); Capture(main, Path.Combine(directory, "toast-deleted.png"));
+            Undo().RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(400); await Idle(); Check(store.Items.Count == stock && ToastWords(main) == "已恢复 2 条" && !Undo().IsVisible, "It brings them back"); main.HistoryList.UnselectAll();
             await Task.Delay(3600); await Idle(); Check(main.Toast.Visibility != Visibility.Visible, "A message leaves by itself");
+            foreach (string theme in new[] { "Light", "Dark" })
+            {
+                ThemeManager.Apply(new AppSettings { Theme = theme }); var look = main.Tuning; main.ChoosePanelTuning(PanelTuning.Decided); await Settle(); double steps = 0, last = double.NaN; EventHandler see = (_, _) => { if (main.Toast.RenderTransform is TranslateTransform at) { if (at.Y < -.01 || at.Y > last + .01) steps++; last = at.Y; } };
+                CompositionTarget.Rendering += see; main.ShowStatus("已复制 3 条记录"); await Task.Delay(700); CompositionTarget.Rendering -= see; Capture(main, Path.Combine(directory, $"toast-ink-{theme}.png"));
+                Check(steps == 0 && last == 0 && ToastWords(main) == "已复制 3 条" && main.Toast.ActualHeight <= 34 && ((Border)main.ToastPlate).Background.ToString() == main.FindResource("InkBrush").ToString() && System.Windows.Documents.TextElement.GetForeground(ToastNumber(main)).ToString() == main.FindResource("AccentBrush").ToString(), $"{theme}: the message comes up without going back and forth, a small solid plate ({steps}, {main.Toast.ActualHeight:0.0}, {ToastWords(main)})");
+                foreach (var one in MainWindow.ToastSamples.Where(one => one.Name is "删除（带撤回）" or "快捷键被占" or "没保存" or "多选（往上拖）" or "退出前没保存")) { main.ShowToastSample(one); await Task.Delay(500); Capture(main, Path.Combine(directory, $"toast-ink-{Array.IndexOf(MainWindow.ToastSamples, one)}-{theme}.png")); }
+                main.ShowStatus("已复制"); await Task.Delay(400); main.ChoosePanelTuning(look); ToastMotion.Hide(main.Toast); await Settle();
+            }
+            ThemeManager.Apply(new AppSettings { Theme = "Light" }); await Settle();
             main.ShowStatus("历史记录尚未保存，已暂缓退出。请检查磁盘空间后重试。"); await Settle(); Check(main.Toast.Visibility == Visibility.Visible && main.Toast.TranslatePoint(new Point(), main).X >= 15, "A long message stays inside the window"); Capture(main, Path.Combine(directory, "toast.png"));
             main.Hide(); window = null;
         }
