@@ -17,7 +17,8 @@ internal readonly record struct MotionSpec(
     double Damping,
     double ValueTolerance = 0.001,
     double VelocityTolerance = 0.02,
-    double Duration = 0);
+    double Duration = 0,
+    (double X1, double Y1, double X2, double Y2)? Curve = null);
 
 /// <summary>Semantic motion values. UI code chooses intent, never an unrelated duration.</summary>
 internal static class MotionTokens
@@ -34,9 +35,9 @@ internal static class MotionTokens
     /// <summary>A record's actions sliding in: slow enough to be seen coming, a few pixels past its place by its own weight, and back.</summary>
     /// <summary>A record's keys going because it was unselected: under the eye, so slower than when the pointer merely leaves.</summary>
     internal static readonly MotionSpec RowPutAway = new(22, 1, .02, .2);
-    internal static readonly MotionSpec RowReveal = new(23, .7, .02, .2);
+    internal static readonly MotionSpec RowReveal = new(24, .86, .02, .2);
     /// <summary>The keys for a whole selection coming to their places, one after another, each a little past it and back; and whatever makes room for them.</summary>
-    internal static readonly MotionSpec KeyReveal = new(21, .58, .02, .2);
+    internal static readonly MotionSpec KeyReveal = new(23, .82, .02, .2);
     internal const double KeySlide = 28;
     /// <summary>The docked shelf growing from its bar: inward first, along the edge a moment later; back the other way round, and quicker.</summary>
     internal static readonly MotionSpec DockDepthIn = new(28, 1, .0015, .03), DockLengthIn = new(23, 1, .0015, .03), DockLengthOut = new(34, 1, .004, .08), DockDepthOut = new(27, 1, .004, .08);
@@ -89,6 +90,25 @@ internal static class MotionTokens
     // Crisp, responsive page/sheet transition (~145 ms) that still allows live interruption/reversal.
     private static readonly MotionSpec SheetShipped = new(32, 1, 0.015, 0.8), SheetFluid = new(26, 1, 0.004, 0.2);
     private static readonly MotionSpec SheetBold = new(15, 1, 0.002, 0.05);
+    /// <summary>
+    /// The settings coming and going the way the big design systems write it, compared on the board of the test build; the user chose Apple's snappy one on 30 December 2026. Anything else is the way up to 2.0.1.
+    /// Microsoft: Direct Entrance and Gentle Exit, or Existing Elements. Google: the slow spatial spring, or the emphasized easings. Apple: its three named springs,
+    /// half a second with a bounce of 0, .15 and .3.
+    /// </summary>
+    internal static MotionSpec SettingsWay(string way, bool open)
+    {
+        static MotionSpec Timed(double seconds, double x1, double y1, double x2, double y2) => new(15, 1, .0008, .02, seconds, (x1, y1, x2, y2));
+        static MotionSpec Apple(double bounce) => new(2 * Math.PI / .5, 1 - bounce, .0008, .02);
+        return way switch
+        {
+            "WinEnter" => open ? Timed(.333, 0, 0, 0, 1) : Timed(.167, 1, 0, 1, 1),
+            "WinMove" => Timed(.333, .55, .55, 0, 1),
+            "GoogleSpring" => new(Math.Sqrt(300), .9, .0008, .02),
+            "GoogleEase" => open ? Timed(.4, .05, .7, .1, 1) : Timed(.2, .3, 0, .8, .15),
+            "AppleSmooth" => Apple(0), "AppleSnappy" => Apple(.15), "AppleBouncy" => Apple(.3),
+            _ => open ? Sheet : SheetExit
+        };
+    }
     internal static MotionSpec Sheet => Bold ? SheetBold : Fluid ? SheetFluid : SheetShipped;
     private static readonly MotionSpec PreviewShipped = new(24, 1, 0.015, 0.6), PreviewFluid = new(26, .8, 0.004, 0.2);
     private static readonly MotionSpec PreviewBold = new(16, .76, 0.002, 0.05);
@@ -142,7 +162,7 @@ internal static class MotionTokens
     /// </summary>
     internal static MotionSpec Glide(double places, double response = 24, double unit = 1)
     {
-        const double past = .13; double way = Math.Abs(places); if (way <= past * 1.5) return new(response, 1, .002 * unit, .03 * unit);
+        const double past = .05; double way = Math.Abs(places); if (way <= past * 1.5) return new(response, 1, .002 * unit, .03 * unit);
         double ease = Math.Log(way / past); return new(response, ease / Math.Sqrt(Math.PI * Math.PI + ease * ease), .002 * unit, .03 * unit);
     }
     /// <summary>Past the place once and back to it, and there it stays: the small swings after that only look like a tremble.</summary>
@@ -224,6 +244,15 @@ internal sealed class MotionValue
         return share < up ? pace * share * share / (2 * up) : share <= 1 - down ? pace * (share - up / 2) : 1 - pace * (1 - share) * (1 - share) / (2 * down);
     }
 
+    /// <summary>The way covered after a share of the time on a cubic-bezier, as the design systems write their easings.</summary>
+    internal static double Bezier((double X1, double Y1, double X2, double Y2) curve, double share)
+    {
+        share = Math.Clamp(share, 0, 1); static double At(double a, double b, double t) => 3 * a * t * (1 - t) * (1 - t) + 3 * b * t * t * (1 - t) + t * t * t;
+        if (share is 0 or 1) return share; double low = 0, high = 1;
+        for (int turn = 0; turn < 40; turn++) { double middle = (low + high) / 2; if (At(curve.X1, curve.X2, middle) < share) low = middle; else high = middle; }
+        return At(curve.Y1, curve.Y2, (low + high) / 2);
+    }
+
     internal void Retarget(double target, MotionSpec spec)
     {
         if (!double.IsFinite(target)) return;
@@ -257,7 +286,7 @@ internal sealed class MotionValue
         elapsedSeconds = Math.Min(elapsedSeconds, 1);
         if (Spec.Duration > 0)
         {
-            spent += elapsedSeconds; double before = Current; Current = start + (Target - start) * Glide(spent / Spec.Duration); Velocity = (Current - before) / elapsedSeconds;
+            spent += elapsedSeconds; double before = Current; Current = start + (Target - start) * (Spec.Curve is { } curve ? Bezier(curve, spent / Spec.Duration) : Glide(spent / Spec.Duration)); Velocity = (Current - before) / elapsedSeconds;
             if (spent >= Spec.Duration) Snap(Target);
             return Current;
         }

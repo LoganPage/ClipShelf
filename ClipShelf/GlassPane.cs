@@ -48,7 +48,7 @@ internal sealed class GlassPane : Grid
     {
         this.corner = corner;
         ground.SetResourceReference(Border.BackgroundProperty, groundKey); tint.SetResourceReference(Border.BackgroundProperty, groundKey);
-        tint.Opacity = strength; blur.Radius = radius; image.Margin = new Thickness(-2 * radius); shape.RadiusX = shape.RadiusY = corner;
+        tint.Opacity = strength; blur.Radius = radius; image.Margin = new Thickness(-radius); shape.RadiusX = shape.RadiusY = corner;
         if (watching) Follow();
     }
 
@@ -57,9 +57,10 @@ internal sealed class GlassPane : Grid
     private void Follow()
     {
         var part = source();
-        if (ActualWidth <= 0 || ActualHeight <= 0 || !part.IsVisible || PresentationSource.FromVisual(this) is null || part.FindCommonVisualAncestor(this) is null) return;
+        if (ActualWidth <= 0 || ActualHeight <= 0 || !part.IsVisible || PresentationSource.FromVisual(this) is null || PresentationSource.FromVisual(part) is null) return;
         if (!ReferenceEquals(below.Visual, part)) below.Visual = part;
-        double pad = 2 * blur.Radius; Rect place = TransformToVisual(part).TransformBounds(new Rect(RenderSize)); place.Inflate(pad, pad);
+        double pad = blur.Radius; // A menu lies in a window of its own.
+        Rect place = part.FindCommonVisualAncestor(this) is not null ? TransformToVisual(part).TransformBounds(new Rect(RenderSize)) : new Rect(part.PointFromScreen(PointToScreen(new Point())), part.PointFromScreen(PointToScreen(new Point(ActualWidth, ActualHeight)))); place.Inflate(pad, pad);
         if (below.Viewbox != place) below.Viewbox = place;
         var whole = new Rect(RenderSize); if (shape.Rect != whole) shape.Rect = whole;
         // The outline of the surface it lies in.

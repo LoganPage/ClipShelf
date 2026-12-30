@@ -217,7 +217,7 @@ public sealed partial class SettingsPanel
         DockPanel.SetDock(aliases, Dock.Top); host.Children.Insert(0, aliases);
     }
 
-    private sealed record Fold(StackPanel Whole, StackPanel Inner, Button Head, TextBlock Title, Action Refresh, Action<bool> Open, Func<bool> Opened, Action<double> Reach, Action Lessen);
+    private sealed record Fold(StackPanel Whole, StackPanel Inner, Button Head, TextBlock Title, Action Refresh, Action<bool> Open, Func<bool> Opened, Action<double> Reach, Action Lessen, Action<bool> Warm);
     private readonly System.Collections.Generic.List<Fold> folds = new();
 
     /// <summary>The name over a list of things that belong together: heavier than what it names, never paler.</summary>
@@ -396,7 +396,7 @@ public sealed partial class SettingsPanel
             MotionDriver.Current.Animate(window, "fold-turn", turn.Angle, angle, MotionTokens.SettingsFold(to - begin), value => turn.Angle = value);
         }
         void Rest() { window.Height = double.NaN; window.Opacity = 1; window.Visibility = opened ? Visibility.Visible : Visibility.Collapsed; Lay(opened ? double.MaxValue : 0, opened ? 1 : 0); if (!opened) closed?.Invoke(); }
-        var fold = new Fold(whole, inner, head, name, Refresh, Open, () => opened, Reach, () => lesser = true);
+        var fold = new Fold(whole, inner, head, name, Refresh, Open, () => opened, Reach, () => lesser = true, on => { if (opened) return; window.Height = on ? 0 : double.NaN; window.Visibility = on ? Visibility.Visible : Visibility.Collapsed; });
         head.Click += (_, _) => Turn(!opened, true);
         folds.Add(fold); Refresh(); return fold;
     }

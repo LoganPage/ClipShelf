@@ -44,6 +44,23 @@ public sealed class LabWindow : Window
 
         var root = new StackPanel { Margin = new Thickness(12) };
 
+        if (RuntimeFeatureSwitches.PanelLayout)
+        {
+            var ways = CreateCard("进出设置的动画", "点一下主窗口立刻进出各演示一次，之后点设置也用这一种。");
+            foreach (var part in new[] { PanelTuning.SettingsWays[..3], PanelTuning.SettingsWays[3..5], PanelTuning.SettingsWays[5..] })
+            {
+                var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
+                for (int index = 0; index < part.Length; index++)
+                {
+                    if (index > 0) row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(4) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                    var (value, label) = part[index]; AddChoiceButton(row, index * 2, label, () => ownerWindow.Tuning.SettingsWay == value, () => ownerWindow.ShowSettingsWay(value));
+                }
+                ways.Children.Add(row);
+            }
+            root.Children.Add(WrapCard(ways));
+        }
+
         // Section 1: Layout profile A/B switching.
         var layoutCard = RuntimeFeatureSwitches.PanelLayout ? CreateCard("列表样式", "主窗口立即切换，并保存到设置。")
             : CreateCard("布局方案 A/B 对照", "实时热切换 Token，无需重启或回退代码。");

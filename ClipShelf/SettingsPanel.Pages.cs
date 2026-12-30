@@ -263,6 +263,13 @@ public sealed partial class SettingsPanel
         RefreshSummaries(); ((ScrollViewer)body.Parent).ScrollToTop();
     }
 
+    /// <summary>Has the controls of a closed category made, unseen.</summary>
+    internal void WarmPage(int index, Action measure)
+    {
+        var page = pages[index]; var parts = folds.Where(fold => fold == page.Fold || Holds(page.Content, fold.Whole)).ToArray();
+        foreach (var fold in parts) fold.Warm(true); try { measure(); } finally { foreach (var fold in parts) fold.Warm(false); }
+    }
+
     /// <summary>Opens one category, the others closed, and brings it into view.</summary>
     internal void ShowPage(string title)
     {

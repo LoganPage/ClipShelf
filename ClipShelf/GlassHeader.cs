@@ -55,7 +55,7 @@ internal sealed class GlassHeader : Grid
         double width = surface.ActualWidth, height = surface.ActualHeight;
         if (width <= 0 || height <= top + bottom || top <= 0) return;
         Height = top; line.Height = 1 / VisualTreeHelper.GetDpi(this).DpiScaleY; // One pixel of the screen.
-        double pad = blur.Radius * 2;
+        double pad = blur.Radius; // The blur reaches no further; more would only be drawn to be thrown away.
         image.Margin = new Thickness(-pad); records.Viewbox = new Rect(-pad - lead, -pad, width + lead + 2 * pad, Height + 2 * pad);
     }
 }

@@ -40,6 +40,9 @@ internal sealed record PanelTuning
     /// <summary>Whether the experiment board stays above other windows.</summary>
     public bool BoardOnTop { get; init; } = true;
     public string OnTopIcon { get; init; } = "Layers";
+    /// <summary>How the settings come and go; <see cref="MotionTokens.SettingsWay"/>.</summary>
+    public string SettingsWay { get; init; } = "AppleSnappy";
+    internal static readonly (string Value, string Label)[] SettingsWays = [("Own", "原来"), ("WinEnter", "微软 进出"), ("WinMove", "微软 平移"), ("GoogleSpring", "谷歌 弹簧"), ("GoogleEase", "谷歌 强调"), ("AppleSmooth", "苹果 平滑"), ("AppleSnappy", "苹果 利落"), ("AppleBouncy", "苹果 弹跳")];
     public string Text { get; init; } = "Sharp";
     public string Filter { get => filter; init => filter = Framed(value); }
     private readonly string filter = "Raised", choice = "Raised";
@@ -65,11 +68,8 @@ internal sealed record PanelTuning
     /// <summary>What goes with the text, and the first line above it: both follow the chosen size at every step.</summary>
     internal double CaptionSize => Math.Max(11, BodySize - 2);
     internal double LeadSize => BodySize + 2;
-    internal (double Blur, double Tint) GlassLook => Glass switch { "Clear" => (12, .42), "Dense" => (22, .84), _ => (17, .64) };
-
-    /// <summary>The message box takes the same step of glass as the header, a little denser: it holds words, and lies in the middle of others.</summary>
-    internal double ToastTint => Glass switch { "Clear" => .64, "Dense" => .92, _ => .8 };
-
+    /// <summary>One glass for all of it: both headers, the message box and the source menu. Words stand on it, so those below must not stay as grey smudges: they are blurred until only their colour is left.</summary>
+    internal (double Blur, double Tint) GlassLook => Glass switch { "Clear" => (29, .76), "Dense" => (45, .94), _ => (36, .86) };
     /// <summary>What the user picks in the settings: a few steps each. A value set finer on the board counts as the nearest step.</summary>
     internal static readonly (double Value, string Label)[] SizeSteps = [(13, "小"), (14, "标准"), (15, "大")];
     internal static readonly (double Value, string Label)[] RadiusSteps = [(6, "小"), (8, "标准"), (10, "大"), (15, "胶囊")];

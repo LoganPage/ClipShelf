@@ -143,7 +143,7 @@ public partial class App : Application
             return;
         }
         var store = new HistoryStore(dataDir, deferredPersistence: true);
-        activeStore = store;
+        activeStore = store; FrameLog.Folder = normalizedDataDir;
         if (demo) DemoContent.Add(store);
         var window = new MainWindow(store, demo);
         store.PersistenceFailed += error => window.ShowSaveProblem(error);

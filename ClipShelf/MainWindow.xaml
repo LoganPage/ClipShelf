@@ -44,16 +44,17 @@
    <!-- Rows of the panel layout's two looks (MainWindow.PanelLayout.cs). -->
    <!-- Signs in their button's own colour: plain text content would take the app's text colour. -->
    <DataTemplate x:Key="PanelSign"><TextBlock Text="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTemplate>
+   <DataTemplate x:Key="PanelRowSign"><local:LineSign Glyph="{Binding}" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/></DataTemplate>
    <!-- A record's own actions stand below the window's: small and quiet until the pointer is on them. -->
    <Style x:Key="PanelRowAction" TargetType="Button" BasedOn="{StaticResource RowActionButton}">
-    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="ContentTemplate" Value="{StaticResource PanelSign}"/>
+    <Setter Property="Foreground" Value="{DynamicResource MutedBrush}"/><Setter Property="ContentTemplate" Value="{StaticResource PanelRowSign}"/>
     <Setter Property="Width" Value="26"/><Setter Property="Height" Value="26"/><Setter Property="Margin" Value="0"/><Setter Property="Opacity" Value="1"/><Setter Property="Template" Value="{StaticResource PanelKeyTemplate}"/><Setter Property="local:GlassSegment.Corners" Value="{DynamicResource ControlCorners}"/><Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
     <Style.Triggers><DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></DataTrigger><Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></Trigger><Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Foreground" Value="{DynamicResource TextBrush}"/></Trigger></Style.Triggers>
    </Style>
    <!-- A pinned record's pin is filled; the needle belongs to the outline, so both are drawn. -->
    <DataTemplate x:Key="PanelRowPinGlyph">
-    <Grid><TextBlock Text="&#xE718;" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-     <TextBlock x:Name="PinFill" Text="&#xE841;" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Visibility="Collapsed"/></Grid>
+    <Grid><local:LineSign Glyph="&#xE718;" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+     <local:LineSign x:Name="PinFill" Glyph="&#xE841;" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" Visibility="Collapsed"/></Grid>
     <DataTemplate.Triggers><DataTrigger Binding="{Binding DataContext.IsPinned, RelativeSource={RelativeSource AncestorType=Button}, FallbackValue=False}" Value="True"><Setter TargetName="PinFill" Property="Visibility" Value="Visible"/></DataTrigger></DataTemplate.Triggers>
    </DataTemplate>
    <Style x:Key="PanelRowPin" TargetType="Button" BasedOn="{StaticResource PanelRowAction}">
@@ -64,8 +65,8 @@
     </Style.Triggers>
    </Style>
    <DataTemplate x:Key="PanelRowStarGlyph">
-    <Grid><TextBlock x:Name="StarLine" Text="&#xE734;" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
-     <TextBlock x:Name="StarFill" Text="&#xE735;" Foreground="{DynamicResource PanelStarBrush}" Visibility="Collapsed"/></Grid>
+    <Grid><local:LineSign x:Name="StarLine" Glyph="&#xE734;" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+     <local:LineSign x:Name="StarFill" Glyph="&#xE735;" Foreground="{DynamicResource PanelStarBrush}" Visibility="Collapsed"/></Grid>
     <DataTemplate.Triggers><DataTrigger Binding="{Binding DataContext.IsFavorite, RelativeSource={RelativeSource AncestorType=Button}, FallbackValue=False}" Value="True"><Setter TargetName="StarFill" Property="Visibility" Value="Visible"/><Setter TargetName="StarLine" Property="Visibility" Value="Hidden"/></DataTrigger></DataTemplate.Triggers>
    </DataTemplate>
    <Style x:Key="PanelRowFavorite" TargetType="Button" BasedOn="{StaticResource PanelRowAction}">
@@ -90,7 +91,7 @@
       <TextBlock x:Name="StarMark" Text="&#xE735;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource PanelStarBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed"/><Grid x:Name="PinMark" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed"><TextBlock Text="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource TextBrush}"/><TextBlock Text="&#xE841;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource TextBrush}"/></Grid>
       <TextBlock x:Name="TimeText" Text="{Binding TimeLabel, Converter={StaticResource ShortTime}}" FontSize="{DynamicResource PanelCaptionSize}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center"/>
      </StackPanel>
-     <local:RowActionStrip x:Name="RowActions" IsHitTestVisible="False" TextOptions.TextRenderingMode="Grayscale" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0"/>
+     <local:RowActionStrip x:Name="RowActions" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0"/>
      </Grid>
     </local:CachedHistoryRow>
     <DataTemplate.Triggers>
@@ -115,7 +116,7 @@
       <TextBlock x:Name="TitleText" Text="{Binding DisplayTitle, Converter={StaticResource SingleLine}}" FontSize="{DynamicResource PanelBodySize}" FontWeight="{DynamicResource PanelBodyWeight}" Foreground="{DynamicResource TextBrush}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" LineHeight="19" LineStackingStrategy="BlockLineHeight" MaxHeight="38" VerticalAlignment="Top"/>
       <DockPanel Grid.Row="1" LastChildFill="False"><TextBlock x:Name="StarMark" Text="&#xE735;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource PanelStarBrush}" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed"/><Grid x:Name="PinMark" VerticalAlignment="Center" Margin="0,0,4,0" Visibility="Collapsed"><TextBlock Text="&#xE718;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource TextBrush}"/><TextBlock Text="&#xE841;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10" Foreground="{DynamicResource TextBrush}"/></Grid><TextBlock x:Name="MetaText" Text="{Binding MetaLabel}" FontSize="{DynamicResource PanelCaptionSize}" Foreground="{DynamicResource MutedBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/></DockPanel>
       <Grid Grid.Row="1" HorizontalAlignment="Right" ClipToBounds="True">
-     <local:RowActionStrip x:Name="RowActions" IsHitTestVisible="False" TextOptions.TextRenderingMode="Grayscale" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0"/>
+     <local:RowActionStrip x:Name="RowActions" IsHitTestVisible="False" HorizontalAlignment="Right" VerticalAlignment="Center" Opacity="0"/>
       </Grid>
      </Grid>
     </local:CachedHistoryRow>

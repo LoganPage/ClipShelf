@@ -993,7 +993,15 @@ public partial class MainWindow : Window
         var size = new Size(host.ActualWidth, host.ActualHeight);
         SettingsCard.Measure(size);
         SettingsCard.Arrange(new Rect(size));
+        if (RuntimeFeatureSwitches.PanelLayout && SettingsContent.Content is SettingsPanel panel) WarmPage(panel, 0);
     }
+    /// <summary>What lies folded away has no controls yet; made on the click they would hold up the first pictures of its unfolding. One category at a time, while nothing else goes on.</summary>
+    private void WarmPage(SettingsPanel panel, int index) => Dispatcher.BeginInvoke(() =>
+    {
+        if (quitting || SettingsOverlay.Visibility != Visibility.Collapsed) return;
+        if (index == panel.PageTitles.Count) { PrepareSourceMenu(); return; }
+        var size = SettingsCard.RenderSize; panel.WarmPage(index, () => { SettingsCard.Measure(size); SettingsCard.Arrange(new Rect(size)); }); WarmPage(panel, index + 1);
+    }, DispatcherPriority.ApplicationIdle);
     private void Settings_Click(object sender, RoutedEventArgs e) => OpenSettings();
     public void OpenSettings()
     {
@@ -1014,7 +1022,7 @@ public partial class MainWindow : Window
             SettingsCardScale.ScaleX = SettingsCardScale.ScaleY = MotionTokens.SheetScale;
             SettingsCardShift.Y = MotionTokens.SheetOffset;
         }
-        if (SlidesSettings) SlideSettings(open: true, firstShow, () => { if (version == settingsTransitionVersion && !settingsClosing) EnsureSettingsFocus(); });
+        if (SlidesSettings) SlideSettings(open: true, firstShow, () => { if (version != settingsTransitionVersion || settingsClosing) return; EnsureSettingsFocus(); LoadSyncCatalogForSettings(); });
         else if (!MotionPolicy.Allows(MotionDomain.Overlay))
         {
             MotionDriver.Current.Cancel(SettingsOverlay);
@@ -1037,7 +1045,7 @@ public partial class MainWindow : Window
                 () => { settled(); if (version == settingsTransitionVersion && !settingsClosing) EnsureSettingsFocus(); });
         }
         // Defer sync catalog loading off the click frame so opening settings never stalls pointer feedback.
-        Dispatcher.BeginInvoke(() => { if (!quitting && SettingsOverlay.Visibility == Visibility.Visible && !settingsClosing) LoadSyncCatalogForSettings(); }, DispatcherPriority.Background);
+        if (!SlidesSettings) Dispatcher.BeginInvoke(() => { if (!quitting && SettingsOverlay.Visibility == Visibility.Visible && !settingsClosing) LoadSyncCatalogForSettings(); }, DispatcherPriority.Background);
         // Let the normal layout pass finish; never force a full settings layout on the click path.
         int request = ++settingsFocusRequest;
         Dispatcher.BeginInvoke(() => { if (request == settingsFocusRequest) EnsureSettingsFocus(); }, DispatcherPriority.Loaded);

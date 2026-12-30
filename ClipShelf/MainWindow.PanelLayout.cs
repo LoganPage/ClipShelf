@@ -262,7 +262,7 @@ public partial class MainWindow
         panelAliases["filter-hover"].Follow(raised ? "PanelWashBrush" : "PanelRowHoverBrush");
         TypeFilterSelectionSurface.SetResourceReference(Border.BackgroundProperty, raised ? "PanelThumbBrush" : "SelectedBrush");
         panelGlass!.SetLook(PageGround, Tuning.GlassLook.Blur, Tuning.GlassLook.Tint);
-        toastGlass!.SetLook("InkBrush", Tuning.GlassLook.Blur, Tuning.ToastTint, Math.Max(0, Tuning.Radius - 1)); DressToast();
+        DressMenuGlass(); toastGlass!.SetLook("InkBrush", Tuning.GlassLook.Blur, Tuning.GlassLook.Tint, Math.Max(0, Tuning.Radius - 1)); DressToast();
     }
 
     internal const int TipDelay = 3000;
@@ -306,8 +306,8 @@ public partial class MainWindow
         if (Descendant<TextBlock>(FilterAllButton) is not { ActualWidth: > 0 } word) return;
         double start = Math.Round(word.TranslatePoint(new Point(), TypeFilterBar).X, 2);
         FolderFilterButton.Padding = new Thickness(start, 0, 8, 0); ((FrameworkElement)FolderFilterButton.Parent).Margin = new Thickness(8, 0, 0, 0);
-        // The menu's names stand 15 inside its edge (line, inset, row); it hangs so far left that they are on the button's own line.
-        FolderFilterPopup.HorizontalOffset = (double)FindResource("SourceMenuShiftX") + start - 15;
+        // The menu begins where the bar of filters begins, and is as wide as its names ask for.
+        FolderFilterPopup.HorizontalOffset = (double)FindResource("SourceMenuShiftX"); FolderFilterPopupSurface.Padding = new Thickness(MenuInset); builtMenu = null;
         var glass = (TextBlock)((Grid)SearchBorder.Child).Children[0];
         double bearing = new FormattedText(glass.Text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(IconFont, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal),
             glass.FontSize, Brushes.Black, 1).BuildGeometry(new Point()).Bounds.Left;
@@ -575,7 +575,9 @@ public partial class MainWindow
         }
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         foreach (var slot in panelTop.Concat(panelActions)) actions.Children.Add(slot);
-        Grid.SetColumn(actions, 2); TypeFilterRow.Children.Add(actions); actions.ClipToBounds = true;
+        Grid.SetColumn(actions, 2); TypeFilterRow.Children.Add(actions);
+        // They come out from behind the right edge and from below; to the left nothing cuts them off.
+        var opening = new RectangleGeometry(); actions.Clip = opening; actions.SizeChanged += (_, _) => opening.Rect = new Rect(-1000, 0, 1000 + actions.ActualWidth, actions.ActualHeight);
         panelGlass = new GlassHeader(HistoryList, HistoryBorder);
         HistoryHost.Children.Add(panelGlass);
         // Messages float in from below, on the panel's own surface.

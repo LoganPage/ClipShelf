@@ -132,7 +132,7 @@ public sealed class SmoothScrollViewer : ScrollViewer
             if (motion.IsActive && !rendering)
             {
                 clock.Start();
-                CompositionTarget.Rendering += RenderFrame; rendering = true;
+                CompositionTarget.Rendering += RenderFrame; rendering = true; FrameLog.Begin("settings scroll");
             }
         }
         return true;
@@ -160,6 +160,8 @@ public sealed class SmoothScrollViewer : ScrollViewer
         hasRequest = true; requestedOffset = value;
         // The presenter arranges translated content with valid hit testing. There is no
         // per-frame ScrollViewer command queue, UpdateLayout or render-transform illusion.
+        // Whole pixels of the screen, as in the main list: between two of them the letters tremble while the page comes to rest.
+        if (RuntimeFeatureSwitches.PanelLayout) { double dots = Math.Max(.01, VisualTreeHelper.GetDpi(this).DpiScaleY); value = Math.Round(value * dots) / dots; }
         scrollInfo.SetVerticalOffset(value);
     }
 
@@ -178,6 +180,6 @@ public sealed class SmoothScrollViewer : ScrollViewer
     private void StopRendering()
     {
         if (!rendering) return;
-        CompositionTarget.Rendering -= RenderFrame; rendering = false;
+        CompositionTarget.Rendering -= RenderFrame; rendering = false; FrameLog.End();
     }
 }

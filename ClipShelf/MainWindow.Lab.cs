@@ -49,6 +49,16 @@ public partial class MainWindow
 
     internal void KeepBoardOnTop(bool value) { Tuning = Tuning with { BoardOnTop = value }; Tuning.Save(Store.DirectoryPath); }
 
+    private int settingsShown;
+    /// <summary>From the board: takes this way for the settings and shows it once there and once back.</summary>
+    internal async void ShowSettingsWay(string way)
+    {
+        Tuning = Tuning with { SettingsWay = way }; Tuning.Save(Store.DirectoryPath); labWindow?.RefreshState(); int mine = ++settingsShown;
+        bool shown = SettingsOverlay.IsVisible; if (shown) CloseSettings(); else OpenSettings();
+        await System.Threading.Tasks.Task.Delay(1100); if (mine != settingsShown || !IsVisible || SettingsOverlay.IsVisible == shown) return;
+        if (shown) OpenSettings(); else CloseSettings();
+    }
+
     private MotionDemoWindow? motionDemo;
     internal void OpenMotionDemo()
     {

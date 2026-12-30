@@ -26,11 +26,14 @@ public partial class MainWindow
             SettingsCard.Opacity = SettingsCardScale.ScaleX = SettingsCardScale.ScaleY = 1;
             SettingsCardShift.Y = 0;
         }
-        ApplySettingsSlide(from);
+        // Turned round on its way it keeps its speed, which a curve of a fixed time cannot do.
+        var way = MotionTokens.SettingsWay(Tuning.SettingsWay, open); if (way.Duration > 0 && from != (open ? 0 : 1)) way = open ? MotionTokens.Sheet : MotionTokens.SheetExit;
+        ApplySettingsSlide(from); FrameLog.Begin($"settings {(open ? "in" : "out")} {Tuning.SettingsWay}");
         TransitionCache.Begin(SettingsCard);
-        MotionDriver.Current.Animate(SettingsOverlay, SettingsSlideChannel, from, open ? 1 : 0, open ? MotionTokens.Sheet : MotionTokens.SheetExit,
+        MotionDriver.Current.Animate(SettingsOverlay, SettingsSlideChannel, from, open ? 1 : 0, way,
             ApplySettingsSlide, () =>
             {
+                FrameLog.End();
                 if (open) { RestSettingsSlide(); TransitionCache.End(SettingsCard); }
                 completed();
             });
@@ -45,13 +48,16 @@ public partial class MainWindow
     {
         settingsSlide = progress;
         double width = Math.Max(1, ActualWidth);
-        SettingsBackdrop.Opacity = 0;
-        SettingsCardShift.X = (1 - progress) * width;
+        // A veil of the page's own colour over the shelf. Fading the shelf itself would have every record drawn into a layer of its own for each picture.
+        // Where a springy page runs past its place, its own ground lies behind it, not the shelf.
+        SettingsBackdrop.Opacity = progress >= 1 ? 1 : .7 * Math.Max(progress, 0);
+        // On whole pixels of the screen: letters laid between two are drawn anew at every step, which looks like a tremble where the page comes to rest.
+        double dots = VisualTreeHelper.GetDpi(this).DpiScaleX; double OnPixel(double value) => Math.Round(value * dots) / dots;
+        SettingsCardShift.X = OnPixel((1 - progress) * width);
         foreach (FrameworkElement part in SettingsSlideParts())
         {
             if (part.RenderTransform is not TranslateTransform { IsFrozen: false } shift) part.RenderTransform = shift = new TranslateTransform();
-            shift.X = -progress * width * .3;
-            part.Opacity = 1 - .7 * progress;
+            shift.X = OnPixel(-Math.Clamp(progress, 0, 1) * width * .3);
         }
     }
 
@@ -65,7 +71,6 @@ public partial class MainWindow
         foreach (FrameworkElement part in SettingsSlideParts())
         {
             part.ClearValue(RenderTransformProperty);
-            part.ClearValue(OpacityProperty);
         }
     }
 }

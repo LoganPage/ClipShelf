@@ -131,6 +131,16 @@ internal static class MotionDemoTests
                 keep.IsChecked = false; Check(!lab.Topmost && !PanelTuning.Load(store.DirectoryPath).BoardOnTop, "It need not stay on top, and that is kept"); keep.IsChecked = true; Check(lab.Topmost, "and may again");
                 lab.WindowState = WindowState.Minimized; await Task.Delay(120); main.OpenLabWindow(); await Task.Delay(120); Check(lab.WindowState == WindowState.Normal && lab.IsVisible, "Opened again, a minimised board comes back");
             }
+            {
+                // Each way the settings can come and go ends where it should, keeps no trace, and is marked on the board.
+                foreach (var (way, label) in PanelTuning.SettingsWays)
+                {
+                    var key = Descendants<Button>(lab).Single(button => Equals(button.Content, label)); key.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); await Task.Delay(1000);
+                    Check(main.SettingsOverlay.IsVisible && main.SettingsCardShift.X == 0 && main.Tuning.SettingsWay == way && Equals(key.Tag, "Selected"), $"Settings way {way}: open and in place, marked on the board");
+                    await Task.Delay(1200); Check(!main.SettingsOverlay.IsVisible && main.HistoryHost.RenderTransform.Value.OffsetX == 0, $"Settings way {way}: closed again, the shelf in its place");
+                }
+                var usual = Descendants<Button>(lab).Single(button => Equals(button.Content, "苹果 利落")); main.ShowSettingsWay("AppleSnappy"); await Task.Delay(2200); Check(Equals(usual.Tag, "Selected") && PanelTuning.Decided.SettingsWay == "AppleSnappy" && PanelTuning.Decided.WithoutBoard().SettingsWay == "AppleSnappy", "The way the user chose is back, and every build starts with it");
+            }
             async Task Settle() { await Task.Delay(120); await WaitFor(() => MotionDriver.Current.ActiveCount == 0); }
             Check(main.Width == MainWindow.PanelWidth && main.Height == MainWindow.PanelHeight && main.HistoryList.ActualWidth <= main.ActualWidth, "Dev mode opens as the narrow panel");
             ListBoxItem[] LiveRows() => Descendants<ListBoxItem>(main.HistoryList).Where(row => main.HistoryList.ItemContainerGenerator.IndexFromContainer(row) >= 0).ToArray();
@@ -286,16 +296,16 @@ internal static class MotionDemoTests
                         {
                             main.ChoosePanelTuning(usually with { RowKeys = way2 }); await Task.Delay(200); await Idle(); bool fades = way2 == "Fade";
                             var down = await Farthest(place, () => scroll.ScrollToTop()); var up = await Farthest(place, () => scroll.ScrollToVerticalOffset(stood));
-                            Check(down.X < .5 && up.X < .5 && down.Y > 8 && up.Y > 8 && toTop.IsVisible, $"{way2}: the way back rises from below and sinks again ({up}, {down})");
+                            Check(down.X < .5 && up.X < .5 && (fades ? down.Y < .5 && up.Y < .5 : down.Y > 8 && up.Y > 8) && toTop.IsVisible, $"{way2}: the way back rises from below and sinks again, or fades in place, as all keys do ({up}, {down})");
                             var come = await Farthest(keys, () => { main.HistoryList.SelectedIndex = 4; main.HistoryList.SelectedItems.Add(main.HistoryList.Items[5]); }); bool there = main.CopyButton.IsVisible; var go = await Farthest(keys, () => main.HistoryList.UnselectAll());
                             Check(there && !main.CopyButton.IsVisible && (fades ? come.X < .5 && go.X < .5 : come.X > 8 && go.X > 4) && come.Y < .5 && go.Y < .5, $"{way2}: the keys for the selection come and go as the records' own do ({come}, {go})");
                         }
                         main.ChoosePanelTuning(usually); await Task.Delay(300); ToastMotion.Hide(main.Toast); await Task.Delay(300); await Idle();
-                        // A drag over records unpacks no keys until it ends.
+                        // The keys come with the drag, record by record.
                         main.BeginRowPointer(3, new Point(150, main.ListTopInset + main.PanelRowHeight * .5), ModifierKeys.None); main.StartDragForTest(new Point(150, main.ListTopInset + main.PanelRowHeight * 3.5)); await Task.Delay(200); await Idle();
                         RowActionStrip[] Chosen() => Descendants<RowActionStrip>(main.HistoryList).Where(strip => strip.IsVisible && PanelMotion.GetSelected(strip)).ToArray();
                         int during = Chosen().Count(PanelMotion.GetRevealed), chosenRows = Chosen().Length; main.CompleteRowPointer(new Point(150, main.ListTopInset + main.PanelRowHeight * 3.5)); await Task.Delay(500); await Idle();
-                        Check(chosenRows > 1 && during <= 1 /* the one pressed was chosen before the drag */ && Chosen().All(PanelMotion.GetRevealed), $"Records passed by a drag show their keys when it ends ({during} of {chosenRows} before)"); main.HistoryList.UnselectAll(); scroll.ScrollToVerticalOffset(stood); await Task.Delay(300); ToastMotion.Hide(main.Toast); await Task.Delay(400); await Idle();
+                        Check(chosenRows > 1 && during == chosenRows && Chosen().All(PanelMotion.GetRevealed), $"Records passed by a drag show their keys while it goes on ({during} of {chosenRows})"); main.HistoryList.UnselectAll(); scroll.ScrollToVerticalOffset(stood); await Task.Delay(300); ToastMotion.Hide(main.Toast); await Task.Delay(400); await Idle();
                     }
                     toTop.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(900); await Idle();
                     Check(scroll.VerticalOffset < 1 && !toTop.IsVisible && main.HistoryList.SelectedItems.Count == 0, $"{style}: it returns to the first record, then leaves ({scroll.VerticalOffset})");
@@ -417,7 +427,7 @@ internal static class MotionDemoTests
                 void Click() => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Press(); Click(); await Task.Delay(250); Check(menu.IsOpen, "A click opens the source menu");
                 // Only the button and presses elsewhere close it, never Windows by itself, so nothing is closed before the click is heard.
-                Check(menu.StaysOpen, "Windows does not close the menu on the press"); Press(); await Task.Delay(300); Check(menu.IsOpen, "The press alone leaves it"); Click(); await Task.Delay(400); Check(!menu.IsOpen, "A second click on its button puts the menu away, however long the press");
+                Check(menu.StaysOpen, "Windows does not close the menu on the press"); Check(main.MenuGlass is { Below: not null } sheet && sheet.Strength == main.Tuning.GlassLook.Tint && sheet.BlurRadius == main.Tuning.GlassLook.Blur, "The source menu lies on the glass chosen in the settings"); Press(); await Task.Delay(300); Check(menu.IsOpen, "The press alone leaves it"); Click(); await Task.Delay(400); Check(!menu.IsOpen, "A second click on its button puts the menu away, however long the press");
                 {
                     var face = main.FolderFilterPopupSurface; var heights = new List<double>(); void Note(object? s, EventArgs e) => heights.Add(face.ActualHeight); Click(); double room = main.FolderFilterPopupHost.ActualHeight; face.LayoutUpdated += Note; await Task.Delay(60); Capture(main, Path.Combine(directory, "source-menu-under.png"));
                     { var part = main.FolderFilterPopupHost; var shot = new RenderTargetBitmap((int)Math.Ceiling(part.ActualWidth), (int)Math.Ceiling(part.ActualHeight), 96, 96, PixelFormats.Pbgra32); shot.Render(part); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(shot)); using var file = File.Create(Path.Combine(directory, "source-menu-rolling.png")); png.Save(file); }
@@ -437,7 +447,7 @@ internal static class MotionDemoTests
                     }
                     await Settle(); await Task.Delay(60); Check(!menu.IsOpen && store.Settings.HistoryFolderFilters.Count == 1 && main.FolderFilterButtonText.Text == "仅剪贴板", "A row chooses that source alone, and the menu goes");
                     main.ApplyFolderFilterSelection(new List<string>()); await Settle();
-                    Click(); await Settle(); await Take("管理监听文件夹…"); await Task.Delay(500); Check(!menu.IsOpen && main.SettingsOverlay.IsVisible && ((SettingsPanel)main.SettingsContent.Content).PageTitle == "监听文件夹", "Its last line leads straight to the folders' own page"); main.CloseSettings(); await Task.Delay(500); await Settle();
+                    Click(); await Settle(); await Take("管理监听文件夹"); await Task.Delay(500); Check(!menu.IsOpen && main.SettingsOverlay.IsVisible && ((SettingsPanel)main.SettingsContent.Content).PageTitle == "监听文件夹", "Its last line leads straight to the folders' own page"); main.CloseSettings(); await Task.Delay(500); await Settle();
                     var lit = store.Settings.Theme; store.Settings.Theme = "Dark"; ThemeManager.Apply(store.Settings); Click(); await Settle(); { var part = main.FolderFilterPopupHost; var shot = new RenderTargetBitmap((int)Math.Ceiling(part.ActualWidth), (int)Math.Ceiling(part.ActualHeight), 96, 96, PixelFormats.Pbgra32); shot.Render(part); var png = new PngBitmapEncoder(); png.Frames.Add(BitmapFrame.Create(shot)); using var file = File.Create(Path.Combine(directory, "source-menu-dark.png")); png.Save(file); } Click(); await Settle(); store.Settings.Theme = lit; ThemeManager.Apply(store.Settings); await Settle();
                 }
                 Press(); Click(); await Task.Delay(250); Check(menu.IsOpen, "The next click opens it again"); menu.IsOpen = false; await Task.Delay(250);
@@ -448,8 +458,8 @@ internal static class MotionDemoTests
                     async Task Open() { Press(); Click(); await Task.Delay(260); System.Windows.Input.Mouse.Capture(null); await Idle(); Check(menu.IsOpen, "The menu is open and has lost the mouse"); }
                     Point rest = ((UIElement)VisualTreeHelper.GetParent(button)).TranslatePoint((Point)VisualTreeHelper.GetOffset(button), main); double ScreenX(TextBlock word) => word.PointToScreen(new Point()).X; double Laid(Visual part) { double x = 0; for (DependencyObject? up = part; up is Visual visual && up != main; up = VisualTreeHelper.GetParent(up)) x += VisualTreeHelper.GetOffset(visual).X; return x; } /* the press above still holds the button shrunk; its place in the layout is what the eye sees at rest */ double atRest = main.PointToScreen(new Point(Laid(main.FolderFilterButtonText), 0)).X, offType = Laid(main.FolderFilterButtonText) - Laid(Descendants<TextBlock>(main.FilterAllButton).First()), under = rest.Y + button.ActualHeight; // Its place in the layout, whether or not a press has shrunk it.
                     await Open(); var face = main.FolderFilterPopupSurface; Point corner = main.PointFromScreen(face.PointToScreen(new Point())); double leftGap = corner.X - rest.X, topGap = corner.Y - under;
-                    double off = (ScreenX(Descendants<TextBlock>(face).First(word => word.Text == "仅剪贴板")) - atRest) / VisualTreeHelper.GetDpi(main).DpiScaleX;
-                    Check(Math.Abs(off) < .6 && Math.Abs(offType) < .6 && leftGap is < 0 and > -12 && corner.X >= 4 && Math.Abs(topGap - 4) < 1, $"The menu hangs under its button, its names on the line of the button's and the filters' ({off:0.00}, {offType:0.00}; edge {leftGap:0.0}, {topGap:0.0})");
+                    double off = (ScreenX(Descendants<TextBlock>(face).First(word => word.Text == "仅剪贴板")) - face.PointToScreen(new Point()).X) / VisualTreeHelper.GetDpi(main).DpiScaleX;
+                    Check(Math.Abs(off - 13) < .6 /* line, inset, and the plate under the pointer has room before the word */ && Math.Abs(offType) < .6 && Math.Abs(leftGap) < .6 && corner.X >= 4 && Math.Abs(topGap - 4) < 1, $"The menu begins where the filters begin, its names stand off the plate's end, the button's word on the filters' line ({off:0.00}, {offType:0.00}; edge {leftGap:0.0}, {topGap:0.0})");
                     await Down(face); Check(menu.IsOpen, "A press inside the menu keeps it"); await Down(button); Click(); await Task.Delay(260); Check(!menu.IsOpen, "A press and click on its button put the menu away");
                     foreach (var (part, where) in new (UIElement, string)[] { (LiveRows()[3], "a record"), (main.FilterTextButton, "another button"), (main.HeaderPanel, "the empty header") }) { await Open(); await Down(part); Check(!menu.IsOpen, $"A press on {where} puts the menu away"); }
                     {
@@ -508,11 +518,11 @@ internal static class MotionDemoTests
                 {
                     await Look("glide-look", defaults with { Filter = look, Choice = look }); Click(main.FilterAllButton); await Task.Delay(900); await Idle();
                     double each = main.FilterTextButton.ActualWidth; double Left() => ((TranslateTransform)main.TypeFilterSelection.RenderTransform).X; double Wide() => main.TypeFilterSelection.Width;
-                    var run = await Watch(() => Left() + Wide() / 2 - each / 2, () => Click(main.FilterTextButton)); Check(run.Max() > each * 1.03 && run.Max() < each * 1.25 && Math.Abs(Left() - each) < .6 && Math.Abs(Wide() - each) < .6, $"{look}: the filter's block runs a little past the next place and springs back ({run.Max() / each:0.00})");
+                    var run = await Watch(() => Left() + Wide() / 2 - each / 2, () => Click(main.FilterTextButton)); Check(run.Max() > each * 1.01 && run.Max() < each * 1.1 && Math.Abs(Left() - each) < .6 && Math.Abs(Wide() - each) < .6, $"{look}: the filter's block runs a little past the next place and springs back ({run.Max() / each:0.00})");
                     var ends = await Watch(() => Left() < -.01 ? -1000 : Wide(), () => Click(main.FilterAllButton)); Check(ends.Min() > each * .75 && ends.Min() < each * .99 && Math.Abs(Left()) < .6 && Math.Abs(Wide() - each) < .6, $"{look}: at the end of the bar it is pressed together, never drawn past it ({ends.Min() / each:0.00})");
                     main.OpenSettings(); await Task.Delay(500); await Idle(); var page = (SettingsPanel)main.SettingsContent.Content; page.ShowPage("数据与清理"); await Task.Delay(500); await Idle();
                     var days = Descendants<Button>(page).Where(part => part.IsVisible && Equals(part.Tag, "Segment") && part.Content is "7 天" or "30 天" or "90 天").ToArray(); var slider = (SegmentSlider)((FrameworkElement)days[0].Parent).Tag;
-                    Click(days[0]); await Task.Delay(900); var slid = await Watch(() => slider.At, () => Click(days[1])); Check(slid.Max() > 1.05 && slid.Max() < 1.2 && slider.At == 1, $"{look}: the settings' block does the same ({slid.Max():0.00})");
+                    Click(days[0]); await Task.Delay(900); var slid = await Watch(() => slider.At, () => Click(days[1])); Check(slid.Max() > 1.01 && slid.Max() < 1.1 && slider.At == 1, $"{look}: the settings' block does the same ({slid.Max():0.00})");
                     var wall = await Watch(() => ((TranslateTransform)slider.Block.RenderTransform).X + slider.Block.Width, () => Click(days[2])); Check(wall.Max() <= ((FrameworkElement)days[0].Parent).ActualWidth + .01 && slider.At == 2, look + ": and stays inside its track at the end");
                     Check(days.Append(main.FilterTextButton).All(part => !PressableMotion.GetIsEnabled(part) && PressableMotion.ScaleOf(part) is null), look + ": the names themselves do not swell or shrink"); Click(days[1]); await Task.Delay(300);
                     var clear = Descendants<Button>(page).Single(part => part.Name == "ClearHistoryButton"); var whole = (FrameworkElement)((FrameworkElement)clear.Parent).Parent; double lineHeight = whole.ActualHeight; Click(clear); await Task.Delay(900); await Idle();
@@ -684,7 +694,7 @@ internal static class MotionDemoTests
             main.CloseLabWindow();
             Check(!Application.Current.Windows.OfType<MotionDemoWindow>().Any(), "Closing the lab panel closes the demo");
             main.OpenSettings(); await Task.Delay(130);
-            Check(main.SettingsCardShift.X > 20 && main.HistoryHost.Opacity < 1, "Settings slide in while the shelf recedes");
+            Check(main.SettingsCardShift.X > 5 && main.HistoryHost.RenderTransform.Value.OffsetX < -5 && main.HistoryHost.Opacity == 1 && main.SettingsBackdrop.Opacity is > .05 and < .71, "Settings slide in while the shelf recedes under a veil");
             Capture(main, Path.Combine(directory, "main-settings-moving.png")); main.CloseSettings(); await Settle();
             main.OpenSettings(); await Task.Delay(60); main.CloseSettings(); await Task.Delay(40); main.OpenSettings(); await Settle();
             Check(main.SettingsOverlay.Visibility == Visibility.Visible && main.SettingsCard.Opacity == 1 && main.SettingsCardScale.ScaleX == 1
@@ -737,7 +747,7 @@ internal static class MotionDemoTests
                     double leap = seen.Prepend(whole).Zip(seen, (before, after) => before - after).Max();
                     Check(made == 1, "The buttons are ready before the slide begins"); Check(level, "The title gives way exactly as far as the actions have come");
                     Check(seen.Count > 5 && seen[^1] == 0 && leap < whole * .4, $"The first time too, the actions slide in without a leap ({seen.Count} frames, largest {leap:0} of {whole}: {string.Join(' ', seen.Take(12).Select(x => x.ToString("0")))})");
-                    Check(seen.Min() is < -1.5 and > -10, $"They go a little past their place and come back ({seen.Min():0.0})");
+                    Check(seen.Min() is < -.2 and > -3, $"They go a little past their place and come back ({seen.Min():0.0})");
                     PanelMotion.SetHovered(strip, false); await Settle(); Check(strip.Opacity == 0 && strip.Margin.Left == -whole && Math.Abs(title.ActualWidth - slack) < 1, "Gone, they leave the title its room");
                 }
                 var passing = Descendants<StackPanel>(LiveRows()[2]).Single(part => part.Name == "RowActions");
@@ -824,8 +834,8 @@ internal static class MotionDemoTests
                     {
                         void Tap(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                         Tap(main.FilterFavoriteButton); await Task.Delay(500); await Idle(); Check(main.HistoryList.Items.Count == 0 && main.EmptyTitle.Text == "还没有收藏", "The favorites filter starts empty and says so"); Capture(main, Path.Combine(directory, "favorite-empty.png"));
-                        Tap(main.FilterAllButton); await Task.Delay(500); await Idle(); var starred = (ClipItem)LiveRow(1).DataContext; Tap(Key(1, "RowFavoriteButton")); await Task.Delay(40); Capture(main, Path.Combine(directory, "star-pop.png")); await Settle(); int all = store.Items.Count; Check(Descendants<TextBlock>(LiveRow(1)).Where(part => part.Name is "StarFill" or "StarMark").All(part => part.RenderTransform.Value.IsIdentity), "The star rests at its own size");
-                        Check(starred.IsFavorite && Descendants<TextBlock>(LiveRow(1)).Single(part => part.Name == "StarMark")is { Visibility: Visibility.Visible, Foreground: SolidColorBrush { Color: { R: > 200, G: > 150, B: < 100 } } } && Descendants<TextBlock>(Key(1, "RowFavoriteButton")).Single(part => part.IsVisible).Text == "\uE735" && AutomationProperties.GetName(Key(1, "RowFavoriteButton")) == "取消收藏此记录", "The star key marks its record with a solid yellow star");
+                        Tap(main.FilterAllButton); await Task.Delay(500); await Idle(); var starred = (ClipItem)LiveRow(1).DataContext; Tap(Key(1, "RowFavoriteButton")); await Task.Delay(40); Capture(main, Path.Combine(directory, "star-pop.png")); await Settle(); int all = store.Items.Count; Check(Descendants<FrameworkElement>(LiveRow(1)).Where(part => part.Name is "StarFill" or "StarMark").All(part => part.RenderTransform.Value.IsIdentity), "The star rests at its own size");
+                        Check(starred.IsFavorite && Descendants<TextBlock>(LiveRow(1)).Single(part => part.Name == "StarMark")is { Visibility: Visibility.Visible, Foreground: SolidColorBrush { Color: { R: > 200, G: > 150, B: < 100 } } } && Descendants<LineSign>(Key(1, "RowFavoriteButton")).Single(part => part.IsVisible).Glyph == "\uE735" && AutomationProperties.GetName(Key(1, "RowFavoriteButton")) == "取消收藏此记录", "The star key marks its record with a solid yellow star");
                         LiveRow(1).IsSelected = true; await Task.Delay(400); await Idle(); Capture(main, Path.Combine(directory, "favorite-row.png")); main.HistoryList.UnselectAll();
                         Tap(main.FilterFavoriteButton); await Task.Delay(500); await Idle(); Check(main.HistoryList.Items.Count == 1 && ReferenceEquals(main.HistoryList.Items[0], starred), "The favorites filter shows it alone");
                         double marker = main.TypeFilterSelection.TranslatePoint(new Point(main.TypeFilterSelection.ActualWidth / 2, 0), main).X, segment = main.FilterFavoriteButton.TranslatePoint(new Point(main.FilterFavoriteButton.ActualWidth / 2, 0), main).X;
@@ -849,7 +859,7 @@ internal static class MotionDemoTests
                         }
                         Check(tips > 8, $"Hints were checked ({tips})");
                     }
-                    bool Filled(int index) => Descendants<TextBlock>(Key(index, "RowPinButton")).Single(part => part.Name == "PinFill").IsVisible;
+                    bool Filled(int index) => Descendants<LineSign>(Key(index, "RowPinButton")).Single(part => part.Name == "PinFill").IsVisible;
                     main.HistoryList.UnselectAll(); await Idle(); int loose = Enumerable.Range(0, 4).First(index => !((ClipItem)LiveRow(index).DataContext).IsPinned); Guid id = ((ClipItem)LiveRow(loose).DataContext).Id;
                     int Where() => Enumerable.Range(0, main.HistoryList.Items.Count).First(index => ((ClipItem)main.HistoryList.Items[index]).Id == id);
                     bool hollow = !Filled(loose); Press(Key(loose, "RowPinButton")); await Task.Delay(500); await Idle(); main.HistoryList.ScrollIntoView(main.HistoryList.Items[Where()]); await Idle(); LiveRow(Where()).IsSelected = true; await Idle(); Shot("pinned");
@@ -913,14 +923,14 @@ internal static class MotionDemoTests
             main.ShowStatus("新截图已收录并复制"); await Settle(); Check(ToastWords(main) == "已收录 2 张截图", "The next one soon after is added to it");
             {
                 var pane = Descendants<GlassPane>(main.Toast).Single(); var defaultsNow = main.Tuning; double size = main.Toast.ActualWidth;
-                Rect Under() { var place = pane.TransformToVisual(main.HistoryList).TransformBounds(new Rect(pane.RenderSize)); place.Inflate(2 * pane.BlurRadius, 2 * pane.BlurRadius); return place; }
+                Rect Under() { var place = pane.TransformToVisual(main.HistoryList).TransformBounds(new Rect(pane.RenderSize)); place.Inflate(pane.BlurRadius, pane.BlurRadius); return place; }
                 foreach (string theme in new[] { "Light", "Dark" })
                 {
                     ThemeManager.Apply(new AppSettings { Theme = theme });
                     foreach (var (value, _) in PanelTuning.Glasses)
                     {
                         main.ChoosePanelTuning(main.Tuning with { Glass = value }); main.ShowStatus("恢复了 2 条记录"); await Settle(); Capture(main, Path.Combine(directory, $"toast-glass-{theme}-{value}.png"));
-                        Check(main.Toast.IsVisible && pane.BlurRadius == main.Tuning.GlassLook.Blur && pane.Strength == main.Tuning.ToastTint && ReferenceEquals(pane.Below, main.HistoryList) && pane.Seen == Under(), $"The message is the chosen glass {value} over the records at its place ({pane.Seen}, {Under()})");
+                        Check(main.Toast.IsVisible && pane.BlurRadius == main.Tuning.GlassLook.Blur && pane.Strength == main.Tuning.GlassLook.Tint && ReferenceEquals(pane.Below, main.HistoryList) && pane.Seen == Under(), $"The message is the chosen glass {value} over the records at its place ({pane.Seen}, {Under()})");
                     }
                 }
                 ToastMotion.Push(main.Toast, 9); Check(pane.Seen == Under(), "The glass follows the message as it is moved"); main.ReleasePanelToast(9);

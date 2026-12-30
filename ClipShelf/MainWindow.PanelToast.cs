@@ -13,7 +13,7 @@ public partial class MainWindow
 {
     private Button? toastUndo;
     private GlassPane? toastGlass;
-    private SmoothBorder? toastShade, toastNear;
+    private SmoothBorder? toastShade, toastNear, toastFar;
     private bool dragsUp, toastAtTop;
     internal bool ToastAtTop => toastAtTop;
     private int toastSelection, toastArrived;
@@ -37,7 +37,8 @@ public partial class MainWindow
         Toast.Background = System.Windows.Media.Brushes.Transparent; Toast.BorderThickness = new Thickness(0); Toast.CornerRadius = new CornerRadius(corner); ToastText.FontSize = toastAtTop ? Tuning.CaptionSize : Tuning.BodySize;
         toastGlass!.Visibility = plate ? Visibility.Visible : Visibility.Collapsed; toastShade!.Visibility = toastAtTop ? Visibility.Collapsed : Visibility.Visible;
         toastShade.CornerRadius = new CornerRadius(corner); toastShade.SetResourceReference(Border.BackgroundProperty, "InkBrush"); toastShade.SetResourceReference(Border.BorderBrushProperty, "InkLineBrush"); toastShade.BorderThickness = new Thickness(line);
-        toastNear!.Visibility = toastShade.Visibility; toastNear.CornerRadius = toastShade.CornerRadius; toastNear.SetResourceReference(Border.BackgroundProperty, "InkBrush"); LayPlate(0, 0);
+        toastNear!.Visibility = toastShade.Visibility; toastNear.CornerRadius = toastShade.CornerRadius; toastNear.SetResourceReference(Border.BackgroundProperty, "InkBrush");
+        toastFar!.Visibility = toastShade.Visibility; toastFar.CornerRadius = toastShade.CornerRadius; toastFar.SetResourceReference(Border.BackgroundProperty, "InkBrush"); LayPlate(0, 0);
     }
 
     /// <summary>The part that is seen as the box.</summary>
@@ -47,7 +48,7 @@ public partial class MainWindow
     private void LayPlate(double ends, double top)
     {
         var inside = (Thickness)FindResource("ToastPadding"); const double line = 1;
-        toastNear!.Margin = toastShade!.Margin = new Thickness(ends - inside.Left, top - inside.Top, ends - inside.Right, -inside.Bottom);
+        toastFar!.Margin = toastNear!.Margin = toastShade!.Margin = new Thickness(ends - inside.Left, top - inside.Top, ends - inside.Right, -inside.Bottom);
         toastGlass!.Margin = new Thickness(ends + line - inside.Left, top + line - inside.Top, ends + line - inside.Right, line - inside.Bottom);
     }
 
@@ -70,7 +71,8 @@ public partial class MainWindow
         // The shadow is cast by a plate of its own: an effect turns all it holds into a picture, and letters in it lose their fine edges.
         toastShade = new SmoothBorder { IsHitTestVisible = false }; toastShade.SetResourceReference(EffectProperty, "ToastShadow"); Toast.Effect = null;
         toastNear = new SmoothBorder { IsHitTestVisible = false }; toastNear.SetResourceReference(EffectProperty, "ToastNearShadow");
-        Toast.Child = new Grid { Children = { toastNear, toastShade, toastGlass, line } };
+        toastFar = new SmoothBorder { IsHitTestVisible = false }; toastFar.SetResourceReference(EffectProperty, "ToastFarShadow");
+        Toast.Child = new Grid { Children = { toastFar, toastNear, toastShade, toastGlass, line } };
         ((FrameworkElement)Toast.Parent).SizeChanged += (_, e) => { if (e.WidthChanged && Toast.Visibility == Visibility.Visible) FitToastWords(); };
         problemWatch.Tick += (_, _) => { if (problem is null || problem.Solved()) { problem = null; problemWatch.Stop(); if (toastHolds) EndToast(); } };
         AutomationProperties.SetLiveSetting(ToastText, AutomationLiveSetting.Polite);

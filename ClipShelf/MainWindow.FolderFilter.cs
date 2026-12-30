@@ -43,13 +43,33 @@ public partial class MainWindow
         return true;
     }
 
+    private const double MenuInset = 4, MenuWordsIn = 8, MenuRow = 30; // A small rounded plate lights up under the pointer; it stands off the edge, and the words stand off its end.
+    private string? builtMenu;
+    private GlassPane? menuGlass;
+    internal GlassPane? MenuGlass => menuGlass;
+
+    /// <summary>The menu takes the same step of glass as the header and the messages.</summary>
+    private void DressMenuGlass()
+    {
+        if (menuGlass is null) return; var inside = FolderFilterPopupSurface.Padding;
+        menuGlass.Margin = new Thickness(-inside.Left, -inside.Top, -inside.Right, -inside.Bottom); menuGlass.SetLook("MenuSurfaceBrush", Tuning.GlassLook.Blur, Tuning.GlassLook.Tint, Math.Max(0, ((CornerRadius)FindResource("OverlayCorners")).TopLeft - 1));
+    }
+
+    /// <summary>Makes the rows before they are asked for, so that the menu does not begin with a stall.</summary>
+    internal void PrepareSourceMenu()
+    {
+        if (!RuntimeFeatureSwitches.PanelLayout || quitting || FolderFilterPopup.IsOpen) return;
+        RebuildFolderFilterPopup(); FolderFilterPopupHost.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+    }
+
     private void InitializeFolderFilter()
     {
         if (RuntimeFeatureSwitches.PanelLayout)
         {
             var arrow = (TextBlock)((Grid)FolderFilterButton.Content).Children[2]; var turn = new RotateTransform(); arrow.RenderTransformOrigin = new Point(.5, .5); arrow.RenderTransform = turn;
             // Filled before it is measured, so it rolls out to its real height.
-            FolderFilterButton.Click += (_, _) => { if (!FolderFilterPopup.IsOpen) RebuildFolderFilterPopup(); };
+            FolderFilterButton.Click += (_, _) => { if (!FolderFilterPopup.IsOpen) RebuildFolderFilterPopup(); }; FolderFilterButton.MouseEnter += (_, _) => PrepareSourceMenu();
+            FolderFilterPopupSurface.Child = null; menuGlass = new GlassPane(() => HistoryList, new TranslateTransform()); FolderFilterPopupSurface.Child = new Grid { Children = { menuGlass, new BrushAlias(FolderFilterPopupSurface.Resources, "MenuHoverBrush", "PanelWashBrush"), FolderFilterPopupRoot } }; if (RuntimeFeatureSwitches.PanelLayout) { FolderFilterPopupSurface.MinWidth = 192; FolderFilterPopupSurface.MaxWidth = 260; } // A see-through wash: an opaque plate would lie on the glass like a patch.
             PopupToggle.AttachRolling(FolderFilterButton, FolderFilterPopup, FolderFilterPopupHost, FolderFilterPopupSurface, FolderFilterPopupRoot, open => turn.Angle = 180 * open);
         }
         else PopupToggle.Attach(FolderFilterButton, FolderFilterPopup);
@@ -108,6 +128,11 @@ public partial class MainWindow
         var active = ActiveFolderFilterKeys(options);
         var counts = ComputeScopeCounts(options);
 
+        if (RuntimeFeatureSwitches.PanelLayout)
+        {
+            string now = string.Join("\n", options.Select(option => $"{option.Key}|{option.Label}|{option.FullPath}|{(counts.ByFolder.TryGetValue(option.Key, out int many) ? many : 0)}")) + $"\n{counts.Total}|{counts.Clipboard}\n" + string.Join("|", active);
+            if (now == builtMenu) return; builtMenu = now; DressMenuGlass();
+        }
         FolderFilterHeaderPanel.Children.Clear();
         FolderFilterFoldersPanel.Children.Clear();
         FolderFilterFooterPanel.Children.Clear();
@@ -157,7 +182,7 @@ public partial class MainWindow
         if (options.Count == 0)
         {
             var empty = new TextBlock { Text = "尚未添加监听文件夹", FontSize = 12, Margin = new Thickness(10, 8, 10, 8) };
-            if (RuntimeFeatureSwitches.PanelLayout) { empty.Text = "还没有监听文件夹"; empty.Height = 34; empty.Padding = new Thickness(0, 9, 0, 0); empty.Margin = new Thickness(10, 0, 10, 0); } // A row like the others.
+            if (RuntimeFeatureSwitches.PanelLayout) { empty.Text = "还没有监听文件夹"; empty.Height = MenuRow; empty.Padding = new Thickness(0, 7, 0, 0); empty.Margin = new Thickness(MenuWordsIn, 0, MenuWordsIn, 0); } // A row like the others.
             empty.SetResourceReference(TextBlock.ForegroundProperty, "MutedBrush");
             FolderFilterFoldersPanel.Children.Add(empty);
         }
@@ -180,8 +205,9 @@ public partial class MainWindow
         FolderFilterFooterPanel.Children.Add(PopupDivider());
         FolderFilterFooterPanel.Children.Add(BuildPopupActionRow(
             iconGlyph: "\uE713",
-            label: "管理监听文件夹…",
-            click: () => PopupToggle.Close(FolderFilterPopup, () => { if (RuntimeFeatureSwitches.PanelLayout) OpenSettingsPage("监听文件夹"); else OpenSettings(); })));
+            label: RuntimeFeatureSwitches.PanelLayout ? "管理监听文件夹" : "管理监听文件夹…",
+            // The page covers the menu, so nobody waits for the menu to roll back first.
+            click: () => { if (RuntimeFeatureSwitches.PanelLayout) { FolderFilterPopup.IsOpen = false; OpenSettingsPage("监听文件夹"); } else PopupToggle.Close(FolderFilterPopup, OpenSettings); }));
     }
 
     private void MarkSource(string key) { ToggleFolderScope(key); RebuildFolderFilterPopup(); }
@@ -244,6 +270,7 @@ public partial class MainWindow
         };
         AutomationProperties.SetName(button, label);
         AutomationProperties.SetItemStatus(button, selected ? "已选择" : "未选择");
+        if (RuntimeFeatureSwitches.PanelLayout) { button.Padding = new Thickness(MenuWordsIn, 0, MenuWordsIn, 0); button.MinHeight = button.Height = MenuRow; button.Margin = default; }
         button.Click += (_, _) => click();
         return button;
     }
@@ -310,8 +337,8 @@ public partial class MainWindow
         grid.Children.Add(icon);
         if (RuntimeFeatureSwitches.PanelLayout)
         {
-            // It leads to a page, as a line of the settings does.
-            grid.ColumnDefinitions[0].Width = new GridLength(0); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); Grid.SetColumn(icon, 2); icon.Text = "\uE76C"; icon.FontSize = 10;
+            // Words alone; its name begins on the line of the others.
+            grid.ColumnDefinitions[0].Width = new GridLength(0); icon.Visibility = Visibility.Collapsed;
         }
 
         var text = new TextBlock
@@ -331,11 +358,12 @@ public partial class MainWindow
             Height = 34
         };
         AutomationProperties.SetName(button, label);
+        if (RuntimeFeatureSwitches.PanelLayout) { button.Padding = new Thickness(MenuWordsIn, 0, MenuWordsIn, 0); button.MinHeight = button.Height = MenuRow; button.Margin = default; }
         button.Click += (_, _) => click();
         return button;
     }
 
-    private static Border PopupDivider()
+    private Border PopupDivider()
     {
         var divider = new SmoothBorder { Height = 1, Margin = new Thickness(8, 4, 8, 4) };
         divider.SetResourceReference(Border.BackgroundProperty, "MenuDividerBrush");
